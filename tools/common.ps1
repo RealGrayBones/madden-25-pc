@@ -1,0 +1,63 @@
+# Shared by steps 2 and 3. Loads the Visual Studio environment and finds Clang 22+.
+$Root = Split-Path -Parent $PSScriptRoot
+$Reports = Join-Path $Root 'reports'
+$Sdk = Join-Path $Root 'sdk'
+$SdkInstall = Join-Path $Sdk 'out\install\win-amd64'
+$SdkTag = 'v0.15.0'
+$Python = Join-Path $Root 'toolchain\python\python.exe'
+$SdkCommit = '0a5135fadf3befbf7782a7417cef68c730c5b443'
+New-Item -ItemType Directory -Force -Path $Reports | Out-Null
+
+# The files that a build is made from. After a build, step 3 saves this value in $BuiltFrom, so the
+# launcher can tell when they changed.
+$BuiltFrom = Join-Path $Root 'out\built-from.txt'
+function Get-SourceHash {
+  $files = @(Get-ChildItem -LiteralPath (Join-Path $Root 'src') -File | Sort-Object Name | ForEach-Object { $_.FullName })
+  foreach ($name in 'patches\rexglue-v0.15.0.diff', 'CMakeLists.txt', 'CMakePresets.json', 'madden25_manifest.toml') {
+    $files += Join-Path $Root $name
+  }
+  $hashes = foreach ($file in $files) { (Get-FileHash -LiteralPath $file).Hash }
+  return ($hashes -join '-')
+}
+
+function Initialize-Toolchain {
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (-not (Test-Path $vswhere)) { throw 'Visual Studio with C++ is not installed. Run tools\1-check.ps1.' }
+  $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+  if (-not $vs) { throw 'Visual Studio has no C++ tools. Run tools\1-check.ps1.' }
+  $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+  foreach ($line in (cmd /c "`"$vcvars`" >nul 2>&1 && set")) {
+    if ($line -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
+  }
+  $candidates = @((Join-Path $env:ProgramFiles 'LLVM\bin'), (Join-Path $vs 'VC\Tools\Llvm\x64\bin'))
+  $chosen = $null
+  foreach ($dir in $candidates) {
+    $clang = Join-Path $dir 'clang.exe'
+    if ((Test-Path $clang) -and ((& $clang --version | Select-Object -First 1) -match 'version (\d+)') -and ([int]$Matches[1] -ge 22)) {
+      $chosen = $dir; break
+    }
+  }
+  if (-not $chosen) { throw 'Clang 22 or newer was not found. The SDK requires it on Windows.' }
+  # Visual Studio brings its own CMake and Ninja. Copies already on PATH are the fallback.
+  $vsCMake = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake'
+  $env:PATH = "$chosen;$vsCMake\CMake\bin;$vsCMake\Ninja;$env:PATH"
+  foreach ($tool in 'git', 'cmake', 'ninja') {
+    if (-not (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue)) { throw "$tool was not found." }
+  }
+  Write-Host "Using $chosen"
+}
+
+function Invoke-Logged([string]$Name, [string]$Command) {
+  $log = Join-Path $Reports "$Name.log"
+  Write-Host "[$Name] running, log: $log"
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  cmd /c "$Command > `"$log`" 2>&1"
+  $code = $LASTEXITCODE
+  $summary = "[$Name] exit code $code after $([math]::Round($clock.Elapsed.TotalSeconds)) s"
+  Add-Content -LiteralPath (Join-Path $Reports 'summary.txt') -Value "$(Get-Date -Format s) $summary"
+  Write-Host $summary
+  if ($code -ne 0) {
+    Get-Content -LiteralPath $log -Tail 25 | Write-Host
+    throw "$Name failed. The full log is in $log"
+  }
+}

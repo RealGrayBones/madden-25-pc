@@ -1,0 +1,25 @@
+# Game data and anything derived from it. Never commit.
+*.iso
+*.xex
+*.xexp
+*.pk4
+*.dll
+*.exe
+/assets/
+/generated/
+/metadata/
+/user/
+
+# Local builds, the SDK checkout and logs
+/sdk/
+/toolchain/
+/out/
+/reports/
+/logs/
+CMakeUserPresets.json
+*.replay
+/recordings/
+/launcher.json
+
+# Local working notes
+/NOTES.md

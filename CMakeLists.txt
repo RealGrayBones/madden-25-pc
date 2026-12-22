@@ -1,0 +1,32 @@
+# madden25 - ReXGlue Recompiled Project
+#
+# The SDK package provides rexglue_project and the rexglue_setup_* functions.
+
+cmake_minimum_required(VERSION 3.25)
+project(madden25 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if (REXSDK_DIR)
+  add_subdirectory("${REXSDK_DIR}" rexglue-sdk)
+else ()
+  find_package(rexglue 0.15.0 REQUIRED CONFIG)
+endif ()
+rexglue_project(madden25 OUTPUT_DIR generated/default)
+
+# Host sources. src/main.cpp stays on the executable.
+set(MADDEN25_HOST_SOURCES src/madden25_hooks.cpp src/madden25_replay.cpp)
+
+# OBJECT and never STATIC, an archive drops the REX_EXPORT symbols.
+add_library(madden25_common OBJECT ${MADDEN25_HOST_SOURCES})
+rexglue_setup_host_library(madden25_common)
+
+if (WIN32)
+  add_executable(madden25 WIN32 src/main.cpp)
+else ()
+  add_executable(madden25 src/main.cpp)
+endif ()
+
+rexglue_setup_target(madden25)
+target_link_libraries(madden25 PRIVATE madden25_common)
