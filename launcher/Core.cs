@@ -389,7 +389,7 @@ namespace Madden25
 
         public static Job StartGame(Settings settings)
         {
-            return new Job(JobKind.Game, "-File \"" + Project.At("tools", "4-boot.ps1") + "\" -Set \"" + settings.ToGameSettings() + "\"");
+            return new Job(JobKind.Game, "-File \"" + Project.At("tools", "4-boot.ps1") + "\" -Launcher -Set \"" + settings.ToGameSettings() + "\"");
         }
 
         public bool HasExited { get { return process.HasExited; } }
@@ -414,16 +414,29 @@ namespace Madden25
             }
         }
 
+        // The game's exit code when the player chose to restart in the F1 menu. The same as in src\madden25_menu.h.
+        const string Restart = "Exit code 75 ";
+
+        public bool WantsRestart { get { string run = LastRun(); return run != null && ReadExit(run).StartsWith(Restart, StringComparison.Ordinal); } }
+
         // The folder of the run if the game did not end normally, or null.
         public string FindCrash()
+        {
+            string run = LastRun();
+            return run == null || ReadExit(run).StartsWith("Exit code 0 ", StringComparison.Ordinal) ? null : Path.GetFileName(run);
+        }
+
+        static string ReadExit(string run) { return File.ReadAllText(Path.Combine(run, "exit.txt")); }
+
+        // The folder of this run once it has ended, or null.
+        string LastRun()
         {
             string[] runs = Directory.GetDirectories(Project.Reports, "run-*");
             Array.Sort(runs, StringComparer.Ordinal);
             if (runs.Length == 0) return null;
             string last = runs[runs.Length - 1];
-            string exit = Path.Combine(last, "exit.txt");
-            if (Directory.GetCreationTime(last) < Started.AddSeconds(-5) || !File.Exists(exit)) return null;
-            return File.ReadAllText(exit).StartsWith("Exit code 0 ", StringComparison.Ordinal) ? null : Path.GetFileName(last);
+            bool ended = Directory.GetCreationTime(last) >= Started.AddSeconds(-5) && File.Exists(Path.Combine(last, "exit.txt"));
+            return ended ? last : null;
         }
     }
 

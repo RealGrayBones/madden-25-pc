@@ -40,6 +40,11 @@ applies it. For each change, this page records the symptom, the evidence, the re
   (gaps of up to 16 frames allowed). Direct3D 12 only. On Vulkan it acts like `full`.
 - **Result:** replayed on the recorded list, 2,068 copies and 0.66 s remain. Unit tests cover the rule.
   In run-20261221-190834 the GPU wait is 0 ms, and plays with 1,800 to 1,960 draws hold 60 fps.
+- **Update:** effects stop between scenes, so every new play copied all of them again, about 20 images in
+  one frame. At 1440p that froze the game for 0.1 s (run-20261221-204717: 8.1 freezes over 50 ms per
+  minute, at 720p 0.8). A range that repeated for 60 frames, or that is resolved 8 times in one frame,
+  now stays an effect until it is unused for 3,600 frames. On the recorded list the largest copy in
+  play falls from 54 MB to 5 MB. Not yet measured in the game.
 - **Files:** `src/gpu/xenos/resolve_recurrence.h`, `command_processor.*`, `xenos_settings.h`,
   `d3d12/command_processor.*`, `tests/unit/gpu/resolve_recurrence_test.cpp`, `tests/unit/CMakeLists.txt`
 
@@ -68,3 +73,16 @@ repeated and stored in another order, so the two halves of a block did not come 
   `SharedMemory::ReloadRange` makes the next use load the result from guest memory.
 
 This needs `readback_resolve` on. Tests: `scaled_resolve_layout_test.cpp`.
+
+## 6. Closing a menu froze the game
+- **Symptom:** "Close" in the F1 menu made Windows report that the game does not respond
+  (run-20261221-211131).
+- **Cause:** a game thread that reads the pad holds the input lock while the SDL driver waits for the UI
+  thread to pump events. `InputSystem::ReleaseUIBlock` runs on the UI thread when a menu that blocks
+  the game's input closes, and it waited for the same lock.
+- **Change:** it no longer takes the lock. The next read of each pad ignores the buttons that were held
+  when the menu closed, as before.
+- **Result:** reproduced on Linux with a thread that reads the pad: the program hangs without the
+  change. With it, 25 menus opened and closed. A new test fails without the change, and all 41 input
+  tests pass with it. In the game, the user closed the menu without a freeze (run-20261221-211841).
+- **Files:** `src/hid/input_system.cpp`, `tests/unit/hid/input_system_test.cpp`, `input_harness.h`

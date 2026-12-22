@@ -16,7 +16,8 @@ endif ()
 rexglue_project(madden25 OUTPUT_DIR generated/default)
 
 # Host sources. src/main.cpp stays on the executable.
-set(MADDEN25_HOST_SOURCES src/madden25_hooks.cpp src/madden25_replay.cpp)
+set(MADDEN25_HOST_SOURCES src/madden25_discord.cpp src/madden25_hooks.cpp src/madden25_menu.cpp
+    src/madden25_replay.cpp src/madden25_status.cpp)
 
 # OBJECT and never STATIC, an archive drops the REX_EXPORT symbols.
 add_library(madden25_common OBJECT ${MADDEN25_HOST_SOURCES})

@@ -19,6 +19,7 @@
 #include <rex/ppc/hook.h>
 #include <rex/xam/input.h>
 
+#include "madden25_status.h"
 #include "replay_core.h"
 
 namespace madden25 {
@@ -136,7 +137,10 @@ u32 GetInputState(u32 user_index, u32 flags, GuestPtrT<rex::xam::X_INPUT_STATE> 
                : rex::kernel::X_ERROR_FUNCTION_FAILED;
   }
   const PadState& pad = reading->state;
-  if (user == 0) EndRead(now, pad);
+  if (user == 0) {
+    EndRead(now, pad);
+    PollGameStatus();
+  }
   if (out) {
     rex::xam::X_INPUT_STATE* state = out;
     state->packet_number = reading->packet;

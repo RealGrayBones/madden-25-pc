@@ -31,6 +31,28 @@ development with C++", and LLVM 22 or newer. Tested on one PC so far.
 The code patches are made for the USA, Europe version, whose `default.xex` has 38,100,992 bytes. The
 launcher warns about other versions.
 
+## Options in the game
+
+**F1** opens the options in the game: resolution, display mode, smooth edges, texture detail, an FPS
+counter, controller, keyboard and sound. Use the mouse, or Tab, the arrow keys and Space. Resolution and
+smooth edges need a restart, and the menu has a button for it. The menu does not pause the game.
+
+## Discord
+
+While the Discord app runs on the same PC, the game shows as your status: the teams, the score, the
+quarter and the time you have played, or the menu you are in. You can turn it off in the F1 menu. If you
+publish your own version, make an application at
+[discord.com/developers](https://discord.com/developers/applications) and put its ID in
+`src/madden25_discord.cpp`.
+
+## Achievements
+
+The game's own achievements should unlock, show a popup and be saved in `user\achievements\`, which nobody has confirmed in the game yet. **F7** shows
+the list in the game. Their names and icons are read from your ISO into `metadata\` and stay on your PC.
+
+`recomplauncher.json` describes the project for [RecompLauncher](https://recomplauncher.com), which reads
+the same saved achievements.
+
 ## Scripts
 
 The launcher runs these from `tools\`. Each one also works in PowerShell with

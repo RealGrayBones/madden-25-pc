@@ -3,6 +3,9 @@
 *.xex
 *.xexp
 *.pk4
+*.rar
+*.zip
+*.7z
 *.dll
 *.exe
 /assets/

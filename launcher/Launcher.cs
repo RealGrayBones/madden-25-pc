@@ -304,7 +304,8 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
     {
         const int BaseWidth = 960, BaseHeight = 540;
         readonly string self;
-        readonly Settings settings;
+        Settings settings;
+        bool loading, closeAfterGame;
         readonly List<Choice> choices = new List<Choice>();
         readonly Sheet setup = new Sheet();
         readonly FlatButton play = new FlatButton();
@@ -413,17 +414,42 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             return group.Right;
         }
 
+        static readonly string[] Displays = { "borderless", "exclusive", "window" };
+
+        // Saved at once, because the F1 menu in the game changes the same file.
+        void Chosen()
+        {
+            if (loading) return;
+            Guard(settings.Save);
+            if (known) ShowState();
+        }
+
+        // Shows what the player chose in the F1 menu.
+        void Reload()
+        {
+            settings = Settings.Load();
+            loading = true;
+            try
+            {
+                foreach (Choice choice in choices)
+                    if (choice.Text == settings.Resolution || choice.Text == DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))])
+                        choice.Checked = true;
+            }
+            finally { loading = false; }
+        }
+
+        static readonly string[] DisplayNames = { "Borderless", "Fullscreen", "Window" };
+
         void Build()
         {
             Controls.Add(MakeCorner("\u2013", 880, "Minimize", delegate { WindowState = FormWindowState.Minimized; }));
             Controls.Add(MakeCorner("\u00D7", 916, "Close", delegate { Close(); }));
 
-            string[] displays = { "borderless", "exclusive", "window" };
             int next = AddChoices("Resolution", Theme.Px(42), Settings.Resolutions,
-                                  delegate(int i) { settings.Resolution = Settings.Resolutions[i]; if (known) ShowState(); },
+                                  delegate(int i) { settings.Resolution = Settings.Resolutions[i]; Chosen(); },
                                   Array.IndexOf(Settings.Resolutions, settings.Resolution));
-            AddChoices("Display", next + Theme.Px(32), new string[] { "Borderless", "Fullscreen", "Window" },
-                       delegate(int i) { settings.Display = displays[i]; if (known) ShowState(); }, Math.Max(0, Array.IndexOf(displays, settings.Display)));
+            AddChoices("Display", next + Theme.Px(32), DisplayNames,
+                       delegate(int i) { settings.Display = Displays[i]; Chosen(); }, Math.Max(0, Array.IndexOf(Displays, settings.Display)));
 
             setup.Dark = true;
             setup.SetBounds(Theme.Px(556), Theme.Px(52), Theme.Px(364), Theme.Px(320));
@@ -696,12 +722,22 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 Problem("The build failed. The logs are in the reports folder.\n\n" + done.Errors);
                 return;
             }
+            Reload();
+            if (done.WantsRestart)
+            {
+                StartGame();
+                ShowState();
+                return;
+            }
+            if (!Visible) Show();
             WindowState = FormWindowState.Normal;
             Activate();
             ShowState();
             Recheck();
             if (done.ExitCode != 0) { Problem("The game could not start.\n\n" + done.Errors); return; }
             string crash = done.FindCrash();
+            if (closeAfterGame && crash == null) { Close(); return; }
+            closeAfterGame = false;
             if (crash != null) Problem("The game closed unexpectedly. The log is in reports\\" + crash + ".");
         }
 
@@ -713,7 +749,13 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 Problem("The game is still building. You can close this window when it is done.");
                 return;
             }
-            try { settings.Save(); } catch (Exception) { }
+            // Waits out of sight while the game runs, so "Restart now" in the F1 menu can start it again.
+            if (job != null && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                closeAfterGame = true;
+                Hide();
+            }
         }
     }
 

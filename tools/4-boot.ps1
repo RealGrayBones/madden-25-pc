@@ -7,6 +7,8 @@ param(
   [double]$Seconds = 0,
   [switch]$Trace,
   [string]$Set = '',
+  # The launcher passes this. The F1 menu then saves the resolution and display mode in launcher.json.
+  [switch]$Launcher,
   [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Record = '',
   [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Play = ''
 )
@@ -44,12 +46,19 @@ if ($Play) {
     '--hid.background_input=true'
   )
 }
+Update-Achievements
+# The F1 menu saves its other choices here.
+New-Item -ItemType Directory -Force -Path $user | Out-Null
 $arguments = @(
   "--title.game_root=`"$iso`"",
   "--app.log_root=`"$run`"",
   "--app.user_root=`"$user`"",
+  "--app.config_file=`"$(Join-Path $user 'settings.toml')`"",
+  "--status.dump=`"$(Join-Path $run 'status')`"",
   "--perf.counters_csv=`"$(Join-Path $run 'frames.csv')`""
 ) + $replay
+if (Test-Path -LiteralPath (Join-Path $Metadata 'achievements.toml')) { $arguments += "--title.metadata_root=`"$Metadata`"" }
+if ($Launcher) { $arguments += "--madden25.launcher_file=`"$(Join-Path $Root 'launcher.json')`"" }
 if ($Trace) {
   # Records every kernel, system and file call. Slow, so frame times are not valid.
   foreach ($category in 'kernel', 'system', 'filesystem', 'xam', 'cpu') { $arguments += "--log.categories.$category=trace" }

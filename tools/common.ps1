@@ -10,6 +10,11 @@ New-Item -ItemType Directory -Force -Path $Reports | Out-Null
 
 # The ISO that the user chose in the launcher, or else the only one in the project folder.
 function Get-IsoPath {
+  # tools\recomplauncher.ps1 passes the copy that the player picked there.
+  if ($env:MADDEN25_ISO) {
+    if (Test-Path -LiteralPath $env:MADDEN25_ISO) { return $env:MADDEN25_ISO }
+    throw "The ISO is gone: $env:MADDEN25_ISO"
+  }
   $settings = Join-Path $Root 'launcher.json'
   if (Test-Path -LiteralPath $settings) {
     try { $chosen = [string]([IO.File]::ReadAllText($settings) | ConvertFrom-Json).iso } catch { $chosen = '' }
@@ -18,6 +23,19 @@ function Get-IsoPath {
   $isos = @(Get-ChildItem -LiteralPath $Root -Filter *.iso -File)
   if ($isos.Count -ne 1) { throw "Choose your ISO in the launcher, or put only that one in $Root. Found $($isos.Count)." }
   return $isos[0].FullName
+}
+
+# The names, descriptions and icons of the achievements, read from the player's own copy. The engine
+# ignores an achievement that is not in this list, so the game needs it to record any.
+$Metadata = Join-Path $Root 'metadata'
+function Update-Achievements {
+  if (Test-Path -LiteralPath (Join-Path $Metadata 'achievements.toml')) { return }
+  $tool = Join-Path $SdkInstall 'bin\rexglue.exe'
+  if (-not (Test-Path -LiteralPath $tool)) { return }
+  Push-Location $Root
+  try { Invoke-Logged 'achievements' "`"$tool`" init achievements" }
+  catch { Write-Host "No achievements this time: $_" }  # The game runs without them.
+  finally { Pop-Location }
 }
 
 # The files that a build is made from. After a build, step 3 saves this value in $BuiltFrom, so the

@@ -1,0 +1,145 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Madden NFL 25",
+  "repo": "RealGrayBones/madden-25-pc",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of Madden NFL 25 for Xbox 360 (USA, Europe): its disc image (.iso).",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        }
+      ],
+      "check": {
+        "xdvdfs": "default.xex",
+        "ids": [
+          "454109C1"
+        ]
+      }
+    }
+  ],
+  "start": {
+    "program": [
+      "tools/recomplauncher.cmd"
+    ],
+    "args": [
+      "play",
+      "{input:game}"
+    ]
+  },
+  "prepare": {
+    "program": [
+      "tools/recomplauncher.cmd"
+    ],
+    "args": [
+      "build",
+      "{input:game}"
+    ],
+    "label": "The game, built from your copy",
+    "done": [
+      "{install}/out/build/win-amd64/RelWithDebInfo/madden25.exe",
+      "{install}/out/built-from.txt"
+    ]
+  },
+  "saves": [
+    "{install}/user"
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{install}/user"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{install}/reports"
+      }
+    ]
+  },
+  "settings": [
+    {
+      "id": "resolution",
+      "label": "Resolution",
+      "in": "args",
+      "help": "What the game draws at. 1080p is drawn at 1440p and shrunk. 4K needs a strong graphics card.",
+      "choices": [
+        {
+          "label": "1440p",
+          "args": [
+            "-Resolution",
+            "1440p"
+          ]
+        },
+        {
+          "label": "720p",
+          "args": [
+            "-Resolution",
+            "720p"
+          ]
+        },
+        {
+          "label": "1080p",
+          "args": [
+            "-Resolution",
+            "1080p"
+          ]
+        },
+        {
+          "label": "4K",
+          "args": [
+            "-Resolution",
+            "4K"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "display",
+      "label": "Window",
+      "in": "args",
+      "help": "Fullscreen covers the screen and lets you switch apps quickly. Exclusive gives the game the screen to itself.",
+      "choices": [
+        {
+          "label": "Fullscreen",
+          "args": [
+            "-Display",
+            "borderless"
+          ]
+        },
+        {
+          "label": "Exclusive",
+          "args": [
+            "-Display",
+            "exclusive"
+          ]
+        },
+        {
+          "label": "Window",
+          "args": [
+            "-Display",
+            "window"
+          ]
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "saves",
+      "label": "Saves",
+      "help": "Your profile, saves and achievements.",
+      "open": "saves"
+    },
+    {
+      "id": "logs",
+      "label": "Logs",
+      "help": "One folder for each time you played.",
+      "open": "logs"
+    }
+  ]
+}

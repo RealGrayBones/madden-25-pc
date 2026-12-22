@@ -350,10 +350,10 @@ index 8f92148..b077c54 100644
           IsRangeScaledResolved(key.base_page << 12,
 diff --git a/src/gpu/xenos/resolve_recurrence.h b/src/gpu/xenos/resolve_recurrence.h
 new file mode 100644
-index 0000000..1f88bb9
+index 0000000..0cdf509
 --- /dev/null
 +++ b/src/gpu/xenos/resolve_recurrence.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,81 @@
 +/**
 + * @file        gpu/xenos/resolve_recurrence.h
 + * @brief       Tells resolves that a title repeats every frame from ones it makes once.
@@ -371,9 +371,12 @@ index 0000000..1f88bb9
 +namespace rex::gpu {
 +
 +/**
-+ * Tracks how many frames in a row a title resolves to the same memory range. A range that repeats
-+ * is a frame buffer or an effect that only the GPU reads. A range resolved for a few frames can be
-+ * a texture that the title processes on the CPU, such as one it compresses while loading.
++ * Tells the resolves whose result a title may read on the CPU from those that only the GPU uses.
++ *
++ * A range resolved for a few frames can be a texture that the title processes on the CPU, such as
++ * one it compresses while loading. A range that repeats is a frame buffer or an effect. So is one
++ * resolved many times in one frame, a scratch image. An effect can stop for a while, for example
++ * between two scenes, and stays an effect when it comes back.
 + */
 +class ResolveRecurrence {
 + public:
@@ -381,6 +384,12 @@ index 0000000..1f88bb9
 +  static constexpr u64 kMaxGapFrames = 16;
 +  /** Frames of a repeating range that are still read back. */
 +  static constexpr u32 kReadFrames = 8;
++  /** Frames after which a repeating range is an effect. */
++  static constexpr u32 kEffectFrames = 60;
++  /** Resolves in one frame after which a range is an effect. */
++  static constexpr u32 kEffectResolvesPerFrame = 8;
++  /** Frames without a resolve after which an effect is forgotten: its memory can have a new use. */
++  static constexpr u64 kForgetEffectFrames = 3600;
 +
 +  /**
 +   * Records a resolve.
@@ -392,16 +401,26 @@ index 0000000..1f88bb9
 +  bool ShouldRead(u64 key, u64 frame) {
 +    if (ranges_.size() >= kMaxRanges && !ranges_.contains(key)) {
 +      std::erase_if(ranges_, [frame](const auto& range) {
-+        return frame - range.second.last_frame > kMaxGapFrames;
++        return frame - range.second.last_frame >
++               (range.second.effect ? kForgetEffectFrames : kMaxGapFrames);
 +      });
 +    }
-+    auto [it, inserted] = ranges_.try_emplace(key, Range{frame, 1});
++    auto [it, inserted] = ranges_.try_emplace(key, Range{frame, 1, 0, false});
 +    Range& range = it->second;
 +    if (!inserted && range.last_frame != frame) {
-+      range.frames = frame - range.last_frame <= kMaxGapFrames ? range.frames + 1 : 1;
++      const u64 gap = frame - range.last_frame;
++      if (range.effect && gap > kForgetEffectFrames) {
++        range.effect = false;
++      }
++      range.frames = gap <= kMaxGapFrames ? range.frames + 1 : 1;
++      range.resolves_in_frame = 0;
 +      range.last_frame = frame;
 +    }
-+    return range.frames <= kReadFrames;
++    ++range.resolves_in_frame;
++    if (range.frames >= kEffectFrames || range.resolves_in_frame >= kEffectResolvesPerFrame) {
++      range.effect = true;
++    }
++    return !range.effect && range.frames <= kReadFrames;
 +  }
 +
 + private:
@@ -409,6 +428,8 @@ index 0000000..1f88bb9
 +  struct Range {
 +    u64 last_frame;
 +    u32 frames;
++    u32 resolves_in_frame;
++    bool effect;
 +  };
 +  std::unordered_map<u64, Range> ranges_;
 +};
@@ -416,10 +437,10 @@ index 0000000..1f88bb9
 +}  // namespace rex::gpu
 diff --git a/src/gpu/xenos/scaled_resolve_layout.h b/src/gpu/xenos/scaled_resolve_layout.h
 new file mode 100644
-index 0000000..444654f
+index 0000000..6d1af03
 --- /dev/null
 +++ b/src/gpu/xenos/scaled_resolve_layout.h
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,144 @@
 +/**
 + * @file        gpu/xenos/scaled_resolve_layout.h
 + * @brief       Reads a resolve made at a higher draw resolution back at the title's resolution.
@@ -447,6 +468,54 @@ index 0000000..444654f
 +  return pixel_size == 1 ? 8 : 16 / pixel_size;
 +}
 +
++/** Where the wanted host pixels of one guest run are in its block of scaled memory. */
++class ScaledResolveRun {
++ public:
++  ScaledResolveRun(u32 pixel_size, u32 scale_x, u32 scale_y, u32 sample_x, u32 sample_y)
++      : pixels(GetScaledResolveRunPixels(pixel_size)),
++        bytes(pixels * pixel_size),
++        pixel_size_(pixel_size) {
++    for (u32 i = 0; i < pixels; ++i) {
++      const u32 x = i * scale_x + sample_x;
++      offsets_[i] = ((x / pixels * scale_y + sample_y) * pixels + x % pixels) * pixel_size;
++    }
++  }
++
++  /** Copies one run. */
++  void Copy(u8* guest, const u8* scaled) const {
++    switch (pixel_size_) {
++      case 1:
++        CopyPixels<u8, 8>(guest, scaled);
++        break;
++      case 2:
++        CopyPixels<u16, 8>(guest, scaled);
++        break;
++      case 4:
++        CopyPixels<u32, 4>(guest, scaled);
++        break;
++      case 8:
++        CopyPixels<u64, 2>(guest, scaled);
++        break;
++      default:
++        break;
++    }
++  }
++
++  const u32 pixels;
++  const u32 bytes;
++
++ private:
++  template <typename Pixel, u32 kCount>
++  void CopyPixels(u8* guest, const u8* scaled) const {
++    for (u32 i = 0; i < kCount; ++i) {
++      std::memcpy(guest + i * sizeof(Pixel), scaled + offsets_[i], sizeof(Pixel));
++    }
++  }
++
++  u32 pixel_size_;
++  u32 offsets_[8] = {};
++};
++
 +/**
 + * Takes one host pixel for each guest pixel from the memory of a scaled resolve.
 + *
@@ -463,38 +532,9 @@ index 0000000..444654f
 + */
 +inline void DownscaleResolve(u8* guest, const u8* scaled, size_t length, u32 pixel_size,
 +                             u32 scale_x, u32 scale_y, u32 sample_x, u32 sample_y) {
-+  const u32 run = GetScaledResolveRunPixels(pixel_size);
-+  const size_t run_bytes = size_t{run} * pixel_size;
-+  const size_t block_bytes = run_bytes * scale_x * scale_y;
-+  size_t offsets[8];
-+  for (u32 i = 0; i < run; ++i) {
-+    const u32 x = i * scale_x + sample_x;
-+    offsets[i] = (size_t{(x / run) * scale_y + sample_y} * run + x % run) * pixel_size;
-+  }
-+  const auto copy = [&]<typename Pixel>(Pixel) {
-+    for (size_t block = 0; block < length / run_bytes; ++block) {
-+      for (u32 i = 0; i < run; ++i) {
-+        std::memcpy(guest + i * sizeof(Pixel), scaled + offsets[i], sizeof(Pixel));
-+      }
-+      guest += run_bytes;
-+      scaled += block_bytes;
-+    }
-+  };
-+  switch (pixel_size) {
-+    case 1:
-+      copy(u8{});
-+      break;
-+    case 2:
-+      copy(u16{});
-+      break;
-+    case 4:
-+      copy(u32{});
-+      break;
-+    case 8:
-+      copy(u64{});
-+      break;
-+    default:
-+      break;
++  const ScaledResolveRun run(pixel_size, scale_x, scale_y, sample_x, sample_y);
++  for (size_t block = 0; block < length / run.bytes; ++block) {
++    run.Copy(guest + block * run.bytes, scaled + block * run.bytes * scale_x * scale_y);
 +  }
 +}
 +
@@ -523,11 +563,11 @@ index 0000000..444654f
 +inline void DownscaleResolveRegion(u8* guest, const u8* scaled, u32 guest_address, u32 length,
 +                                   const ResolveRegion& region, u32 pixel_size, u32 scale_x,
 +                                   u32 scale_y, u32 sample_x, u32 sample_y) {
-+  const u32 run = GetScaledResolveRunPixels(pixel_size);
-+  const u32 run_bytes = run * pixel_size;
++  const ScaledResolveRun run(pixel_size, scale_x, scale_y, sample_x, sample_y);
++  const u32 scale_area = scale_x * scale_y;
 +  const u32 size_log2 = pixel_size == 8 ? 3 : pixel_size == 4 ? 2 : pixel_size == 2 ? 1 : 0;
 +  for (u32 y = region.y; y < region.y + region.height; ++y) {
-+    for (u32 x = region.x; x < region.x + region.width; x += run) {
++    for (u32 x = region.x; x < region.x + region.width; x += run.pixels) {
 +      const i32 tiled =
 +          region.is_3d
 +              ? xenos::GetTiledOffset3D(static_cast<i32>(x), static_cast<i32>(y),
@@ -536,11 +576,10 @@ index 0000000..444654f
 +              : xenos::GetTiledOffset2D(static_cast<i32>(x), static_cast<i32>(y), region.pitch,
 +                                        size_log2);
 +      const i64 offset = i64{region.base} + tiled - guest_address;
-+      if (offset < 0 || offset + run_bytes > length) {
++      if (offset < 0 || offset + run.bytes > length) {
 +        continue;
 +      }
-+      DownscaleResolve(guest + offset, scaled + offset * scale_x * scale_y, run_bytes, pixel_size,
-+                       scale_x, scale_y, sample_x, sample_y);
++      run.Copy(guest + offset, scaled + offset * scale_area);
 +    }
 +  }
 +}
@@ -609,6 +648,88 @@ index 6296a1a..00a0260 100644
    REX_SETTING(bool, readback_memexport, true,
                "Enable CPU readback of shader memexport writes. Keeps guest memory coherent and "
                "adds GPU and CPU sync cost");
+diff --git a/src/hid/input_system.cpp b/src/hid/input_system.cpp
+index 7619cf3..ebc5568 100644
+--- a/src/hid/input_system.cpp
++++ b/src/hid/input_system.cpp
+@@ -81,6 +81,8 @@ struct InputSystem::State {
+   std::array<rex::hid::PadState, detail::kMaxUsers> last_state{};
+   std::array<u64, detail::kMaxUsers> last_signature{};
+   std::atomic<i32> ui_blocks{0};
++  /** One bit per user whose next read takes the buttons held when a UI block ended. */
++  std::atomic<u32> consume_held{0};
+ 
+   std::atomic<bool> focused{true};
+   std::atomic<bool> captured{true};
+@@ -228,6 +230,9 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
+   }
+   rex::hid::PadState merged;
+   bool any = false;
++  // The block count first. When it reads 0, the bit that ReleaseUIBlock set before it is visible.
++  const bool blocked = ui_blocks.load() > 0;
++  const bool released = !blocked && (consume_held.load() & (1u << user)) != 0;
+   for (const detail::DeviceKey& key : users[user]) {
+     auto state = sources[key.source]->GetDeviceState(key.id);
+     if (!state) {
+@@ -249,7 +254,7 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
+         break;
+       }
+     }
+-    if (ui_blocks.load() == 0 && !neutral) {
++    if (!blocked && !released && !neutral) {
+       presses[user] |= pressed;
+     }
+     if (!any) {
+@@ -267,16 +272,21 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
+   }
+   detail::ApplyDeadzones(merged, owner.GetSettings().left_stick_deadzone.Get(),
+                          owner.GetSettings().right_stick_deadzone.Get());
++  if (released) {
++    consumed[user] |= merged.buttons;
++    consume_held.fetch_and(~(1u << user));
++  }
+   return merged;
+ }
+ 
+ Result<InputSystem::PadReading> InputSystem::State::ReadUserLocked(u32 user) {
++  const bool blocked = ui_blocks.load() > 0;
+   auto raw = ReadRawLocked(user);
+   if (!raw) {
+     return std::unexpected(raw.error());
+   }
+   rex::hid::PadState state = *raw;
+-  if (ui_blocks.load() > 0) {
++  if (blocked) {
+     state = {};
+   } else if (consumed[user] != 0) {
+     consumed[user] &= state.buttons;
+@@ -603,21 +613,12 @@ void InputSystem::AcquireUIBlock() {
+ }
+ 
+ void InputSystem::ReleaseUIBlock() {
++  // Runs on the UI thread, so it must not take the state lock: a title thread holds that lock while
++  // the SDL driver waits for the UI thread to pump events. The next read of each user takes the
++  // held buttons instead.
+   State& state = *state_;
+-  std::vector<ConnectionEvent> events;
+-  {
+-    std::lock_guard lock(state.mutex);
+-    if (state.started) {
+-      state.RefreshDevicesLocked(events);
+-      for (u32 user = 0; user < detail::kMaxUsers; ++user) {
+-        if (auto raw = state.ReadRawLocked(user)) {
+-          state.consumed[user] |= raw->buttons;
+-        }
+-      }
+-    }
+-    state.ui_blocks.fetch_sub(1);
+-  }
+-  state.Fire(events);
++  state.consume_held.store((1u << detail::kMaxUsers) - 1);
++  state.ui_blocks.fetch_sub(1);
+   state.NotifyPointerListener();
+ }
+ 
 diff --git a/src/xenos/texture_layout.cpp b/src/xenos/texture_layout.cpp
 index 5c8a43c..3c013e6 100644
 --- a/src/xenos/texture_layout.cpp
@@ -684,10 +805,10 @@ index 1479d33..8e456eb 100644
    const auto tree =
 diff --git a/tests/unit/gpu/resolve_recurrence_test.cpp b/tests/unit/gpu/resolve_recurrence_test.cpp
 new file mode 100644
-index 0000000..e013cc8
+index 0000000..d29716d
 --- /dev/null
 +++ b/tests/unit/gpu/resolve_recurrence_test.cpp
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,65 @@
 +/**
 + * @file        tests/unit/gpu/resolve_recurrence_test.cpp
 + *
@@ -703,10 +824,21 @@ index 0000000..e013cc8
 +using rex::u64;
 +using rex::gpu::ResolveRecurrence;
 +
-+REX_TEST_CASE("A resolve made once is read back, also many times in one frame", "[gpu][resolve]") {
++REX_TEST_CASE("A resolve made once is read back", "[gpu][resolve]") {
 +  ResolveRecurrence recurrence;
-+  for (u32 i = 0; i < 50; ++i)
-+    CHECK(recurrence.ShouldRead(1, 100));
++  for (u64 key = 0; key < 50; ++key)
++    CHECK(recurrence.ShouldRead(key, 100));
++}
++
++REX_TEST_CASE("A range resolved many times in a frame is a scratch image", "[gpu][resolve]") {
++  ResolveRecurrence recurrence;
++  u32 reads = 0;
++  for (u32 i = 0; i < 12; ++i)
++    reads += recurrence.ShouldRead(1, 100) ? 1 : 0;
++  CHECK(reads == ResolveRecurrence::kEffectResolvesPerFrame - 1);
++  // The same burst for the next scene.
++  for (u32 i = 0; i < 12; ++i)
++    CHECK_FALSE(recurrence.ShouldRead(1, 900));
 +}
 +
 +REX_TEST_CASE("A resolve repeated every frame is read back only at first", "[gpu][resolve]") {
@@ -725,12 +857,22 @@ index 0000000..e013cc8
 +  CHECK(reads == 5 * ResolveRecurrence::kReadFrames);
 +}
 +
-+REX_TEST_CASE("A repeated range is read back again after a pause", "[gpu][resolve]") {
++REX_TEST_CASE("A range used for a short time is read back again after a pause", "[gpu][resolve]") {
 +  ResolveRecurrence recurrence;
-+  for (u64 frame = 1; frame <= 100; ++frame)
++  for (u64 frame = 1; frame <= 20; ++frame)
 +    recurrence.ShouldRead(1, frame);
-+  CHECK_FALSE(recurrence.ShouldRead(1, 101));
-+  CHECK(recurrence.ShouldRead(1, 101 + ResolveRecurrence::kMaxGapFrames + 1));
++  CHECK_FALSE(recurrence.ShouldRead(1, 21));
++  CHECK(recurrence.ShouldRead(1, 21 + ResolveRecurrence::kMaxGapFrames + 1));
++}
++
++REX_TEST_CASE("An effect stays an effect over a pause until it is forgotten", "[gpu][resolve]") {
++  ResolveRecurrence recurrence;
++  u64 frame = 1;
++  for (; frame <= ResolveRecurrence::kEffectFrames; ++frame)
++    recurrence.ShouldRead(1, frame);
++  frame += 600;
++  CHECK_FALSE(recurrence.ShouldRead(1, frame));
++  CHECK(recurrence.ShouldRead(1, frame + ResolveRecurrence::kForgetEffectFrames + 1));
 +}
 diff --git a/tests/unit/gpu/scaled_resolve_layout_test.cpp b/tests/unit/gpu/scaled_resolve_layout_test.cpp
 new file mode 100644
@@ -930,3 +1072,76 @@ index de6327c..e5c4e30 100644
 +      DataDimension::kCube, 4, 128, 128, 6, true, TextureFormat::k_8_8_8_8, true, true, 7);
 +  CHECK(cube.mip_offsets_bytes[2] == 6 * 4 * kTileBytes);
 +}
+diff --git a/tests/unit/hid/input_harness.h b/tests/unit/hid/input_harness.h
+index 60d604e..e04840d 100644
+--- a/tests/unit/hid/input_harness.h
++++ b/tests/unit/hid/input_harness.h
+@@ -48,6 +48,7 @@ struct FakeState {
+   std::map<u64, u16> presses;
+   u64 revision = 1;
+   std::vector<rex::hid::PadVibration> vibrations;
++  std::function<void()> on_read; /**< Runs inside GetDeviceState. */
+ };
+ 
+ inline std::array<FakeState, 2> g_fake;
+@@ -69,6 +70,9 @@ class FakeDriver final : public rex::hid::IInputDriver {
+   u64 GetDeviceRevision() const override { return g_fake[N].revision; }
+   void EnumerateDevices(std::vector<rex::hid::PadDevice>& out) override { out = g_fake[N].devices; }
+   rex::Result<rex::hid::PadState> GetDeviceState(rex::hid::PadDeviceID id) override {
++    if (auto on_read = g_fake[N].on_read) {
++      on_read();
++    }
+     auto found = g_fake[N].states.find(id.value);
+     if (found == g_fake[N].states.end()) {
+       return rex::Err<rex::hid::PadState>(rex::ErrorCategory::kNotFound, "gone");
+diff --git a/tests/unit/hid/input_system_test.cpp b/tests/unit/hid/input_system_test.cpp
+index 9755ea2..8ee412e 100644
+--- a/tests/unit/hid/input_system_test.cpp
++++ b/tests/unit/hid/input_system_test.cpp
+@@ -11,6 +11,10 @@
+ #include "rex_test.h"
+ 
+ #include "input_harness.h"
++
++#include <chrono>
++#include <future>
++#include <thread>
+ #include "../ui/ui_harness.h"
+ 
+ #include <mutex>
+@@ -699,6 +703,35 @@ REX_TEST_CASE("pad presses are dropped while a UI block is held", "[hid]") {
+   });
+ }
+ 
++REX_TEST_CASE("ending a UI block does not wait for a thread that reads a pad", "[hid]") {
++  Run("fake_a", [](rex::hid::IInputSystem& input) {
++    g_fake[0].devices = {MakePad(1, 0)};
++    g_fake[0].states[1] = Buttons(rex::hid::kPadA);
++    input.AcquireUIBlock();
++    // Like the SDL driver, which waits for the UI thread to pump events while the title reads.
++    std::promise<void> reading;
++    std::promise<void> ui_thread_free;
++    g_fake[0].on_read = [&] {
++      reading.set_value();
++      ui_thread_free.get_future().wait();
++    };
++    std::thread title([&] { (void)input.GetState(0); });
++    reading.get_future().wait();
++    auto released = std::async(std::launch::async, [&] { input.ReleaseUIBlock(); });
++    const bool returned = released.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
++    g_fake[0].on_read = nullptr;
++    ui_thread_free.set_value();
++    title.join();
++    released.wait();
++    CHECK(returned);
++    CHECK(input.GetState(0)->state.buttons == 0);
++    g_fake[0].states[1] = Buttons(0);
++    CHECK(input.GetState(0)->state.buttons == 0);
++    g_fake[0].states[1] = Buttons(rex::hid::kPadA);
++    CHECK(input.GetState(0)->state.buttons == rex::hid::kPadA);
++  });
++}
++
+ REX_TEST_CASE("pad presses mask guide when off", "[hid]") {
+   Run("fake_a", [](rex::hid::IInputSystem& input) {
+     g_fake[0].devices = {MakePad(1, 0)};
