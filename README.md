@@ -73,8 +73,8 @@ publish your own version, make an application at
 
 ## Achievements
 
-The game's own achievements should unlock, show a popup and be saved in `user\achievements\`, which nobody has confirmed in the game yet. **F7** shows
-the list in the game. Their names and icons are read from your ISO into `metadata\` and stay on your PC.
+The game's own achievements unlock, show a popup and are saved in `user\achievements\`. **F7** shows the list in
+the game. Their names and icons are read from your ISO into `metadata\` and stay on your PC.
 
 `recomplauncher.json` describes the project for [RecompLauncher](https://recomplauncher.com), which reads
 the same saved achievements.
