@@ -15,15 +15,16 @@ This project is not affiliated with or endorsed by Electronic Arts, the NFL, the
 1. Download this project to a folder with a short path, such as `D:\Madden25`.
 2. Double-click `Setup.cmd` once. It makes `Madden 25.exe`, the launcher, with the C# compiler that
    is part of Windows. Use the `.exe` after that.
-3. The launcher asks for your ISO and lists what is missing, with links.
+3. Choose your ISO in the launcher. **Install tools** then gets the build tools that are missing.
 4. Press **Build and play**. The first build downloads the engine and compiles the game. That takes
    about 10 minutes on a 24 thread PC and longer on others. Later starts are immediate.
 
-The launcher sets the resolution (720p, 1080p, 1440p or 4K) and the display mode, and can add a desktop
-shortcut. The engine draws at whole multiples of 720p, so 1080p is drawn at 1440p and shrunk. With
-**Background** you can use your own picture. It stays on your PC. When the project files change, it builds again.
+**Settings** in the launcher sets the resolution (720p, 1080p, 1440p or 4K) and the display mode, and can add
+a desktop shortcut. The launcher works with a mouse, a keyboard or a controller. The engine draws at whole
+multiples of 720p, so 1080p is drawn at 1440p and shrunk. You can use your own background picture. It stays on
+your PC. When the project files change, it builds again.
 
-**Check for updates** gets the newest release from GitHub. Your ISO, saves, settings and the engine stay, and
+**Check for updates** gets the newest finished release from GitHub, not test versions. Your ISO, saves, settings and the engine stay, and
 the replaced files are kept in `backup\`. The launcher also looks for a new release when it opens.
 
 Building needs Windows 10 or 11 (64-bit), Git, Visual Studio or its Build Tools with "Desktop
@@ -39,6 +40,25 @@ launcher warns about other versions.
 **F1** opens the options in the game: resolution, display mode, smooth edges, texture detail, an FPS
 counter, controller, keyboard and sound. Use the mouse, or Tab, the arrow keys and Space. Resolution and
 smooth edges need a restart, and the menu has a button for it. The menu does not pause the game.
+
+## Playing with a keyboard
+
+Turn on **Play with keyboard** in the F1 menu. The keys follow the official PC versions of Madden where this
+game has the same controls. The game still shows Xbox buttons on the screen.
+
+| Key | Xbox button | | Key | Xbox button |
+|---|---|---|---|---|
+| Arrow keys | Left stick | | W A S D | Right stick |
+| Space or Enter | A | | Left or right Shift | RT |
+| E or Backspace | B | | Left or right Ctrl | LT |
+| Q | X | | F | RB |
+| R | Y | | C | LB |
+| Esc | Start | | T or Tab | Back |
+| I J K L | D-pad | | Z, X | Press the left stick, right stick |
+
+Pressing Shift five times quickly can open the Sticky Keys question in
+Windows, which you can turn off there. To change a key, press **F4** and look for the settings that start with
+`hid.keybind`.
 
 ## Discord
 

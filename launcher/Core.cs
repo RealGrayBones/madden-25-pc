@@ -243,6 +243,7 @@ namespace Madden25
 
     class Requirement
     {
+        public string Id;  // For tools\install-tools.ps1.
         public string Name;
         public bool Ok;
         public string Detail;
@@ -260,20 +261,30 @@ namespace Madden25
         {
             RefreshPath();
             List<Requirement> all = new List<Requirement>();
-            all.Add(Make("Git", FindOnPath("git.exe") != null, "Installed", "Needed to download the engine",
+            all.Add(Make("git", "Git", FindOnPath("git.exe") != null, "Installed", "Needed to download the engine",
                          "https://git-scm.com/downloads/win"));
             string studio = FindVisualStudio();
-            all.Add(Make("Visual Studio C++", studio != null, "Installed", "Get the Build Tools, tick \"Desktop development with C++\"",
+            all.Add(Make("studio", "Visual Studio C++", studio != null, "Installed", "Get the Build Tools, tick \"Desktop development with C++\"",
                          "https://visualstudio.microsoft.com/visual-cpp-build-tools/"));
             string llvm = Combine(Environment.GetEnvironmentVariable("ProgramFiles"), "LLVM", "bin", "clang.exe");
             bool arm = File.Exists(llvm) && !IsForThisPc(llvm);
             int clang = Math.Max(arm ? 0 : ClangVersion(llvm),
                                  studio == null ? 0 : ClangVersion(Combine(studio, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe")));
-            all.Add(Make("LLVM 22 or newer", clang >= 22, "Version " + clang,
+            all.Add(Make("llvm", "LLVM 22 or newer", clang >= 22, "Version " + clang,
                          arm ? "This one is for ARM PCs. Uninstall it, then press Get"
                          : clang > 0 ? "Version " + clang + " is too old" : "Press Get to download the installer",
                          LlvmInstaller));
             return all;
+        }
+
+        // Windows 11 and up to date Windows 10 have winget.
+        public static bool CanInstall
+        {
+            get
+            {
+                return File.Exists(Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "Microsoft", "WindowsApps", "winget.exe")) ||
+                       FindOnPath("winget.exe") != null;
+            }
         }
 
         // A program keeps the PATH it started with. Adds what an installer added since then, for the
@@ -292,9 +303,10 @@ namespace Madden25
             Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator.ToString(), folders.ToArray()));
         }
 
-        static Requirement Make(string name, bool ok, string good, string bad, string url)
+        static Requirement Make(string id, string name, bool ok, string good, string bad, string url)
         {
             Requirement item = new Requirement();
+            item.Id = id;
             item.Name = name;
             item.Ok = ok;
             item.Detail = ok ? good : bad;
@@ -381,7 +393,7 @@ namespace Madden25
         }
     }
 
-    enum JobKind { Update, Game }
+    enum JobKind { Update, Game, Tools }
 
     // One of the scripts in tools, run without a console window.
     class Job
@@ -394,16 +406,24 @@ namespace Madden25
         Job(JobKind kind, string arguments)
         {
             Kind = kind;
-            ProcessStartInfo info = new ProcessStartInfo();
+            process = new Process();
+            ProcessStartInfo info = process.StartInfo;
             info.FileName = Path.Combine(Path.Combine(Path.Combine(Path.Combine(
                 Environment.GetEnvironmentVariable("SystemRoot") ?? "", "System32"), "WindowsPowerShell"), "v1.0"), "powershell.exe");
             info.Arguments = "-NoProfile -ExecutionPolicy Bypass -OutputFormat Text " + arguments;
             info.WorkingDirectory = Project.Root;
+            if (kind == JobKind.Tools)
+            {
+                // Windows asks for permission. Such a program cannot send its output here.
+                info.UseShellExecute = true;
+                info.Verb = "runas";
+                info.WindowStyle = ProcessWindowStyle.Hidden;
+                process.Start();
+                return;
+            }
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
             info.RedirectStandardError = true;
-            process = new Process();
-            process.StartInfo = info;
             process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
             {
                 if (e.Data != null) lock (errors) errors.AppendLine(e.Data);
@@ -413,6 +433,14 @@ namespace Madden25
         }
 
         static string ProgressFile { get { return Path.Combine(Project.Reports, "update-progress.txt"); } }
+        static string ToolsProgressFile { get { return Path.Combine(Project.Reports, "tools-progress.txt"); } }
+
+        public static Job StartTools(List<string> ids)
+        {
+            Directory.CreateDirectory(Project.Reports);
+            File.WriteAllText(ToolsProgressFile, "Starting...");
+            return new Job(JobKind.Tools, "-File \"" + Project.At("tools", "install-tools.ps1") + "\" -Tools " + string.Join(",", ids.ToArray()));
+        }
 
         public static Job StartUpdate()
         {
@@ -443,7 +471,7 @@ namespace Madden25
         {
             get
             {
-                try { return File.ReadAllText(ProgressFile).Trim(); }
+                try { return File.ReadAllText(Kind == JobKind.Tools ? ToolsProgressFile : ProgressFile).Trim(); }
                 catch (IOException) { return "Working..."; }
             }
         }

@@ -8,7 +8,7 @@ set "NEW=Madden 25.new.exe"
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%CSC%" set "PROBLEM=The .NET Framework 4 compiler of Windows was not found." & goto failed
 
-"%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /out:"%NEW%" /win32icon:launcher\icon.ico /win32manifest:launcher\app.manifest /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll launcher\Core.cs launcher\Lettering.cs launcher\Update.cs launcher\Launcher.cs
+"%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /out:"%NEW%" /win32icon:launcher\icon.ico /win32manifest:launcher\app.manifest /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll launcher\*.cs
 if errorlevel 1 set "PROBLEM=The launcher did not compile. The message is above." & goto failed
 
 rem The old launcher can take a moment to close.

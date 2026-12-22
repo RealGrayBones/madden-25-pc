@@ -30,14 +30,24 @@ namespace Madden25
         static readonly string[] Kept =
         {
             "backup", "generated", "metadata", "out", "recordings", "reports", "sdk", "toolchain", "user",
-            "launcher.json", "madden25_manifest.toml", "background.image", "notes.md"
+            "launcher.json", "madden25_manifest.toml", "background.image", "background.image.old", "notes.md"
         };
+
+        // What version.txt says. A test version has a second part, as in 0.2.0-beta.1.
+        public static string CurrentText
+        {
+            get
+            {
+                try { return File.ReadAllText(Project.At("version.txt")).Trim(); }
+                catch (Exception) { return "0.1.0"; }
+            }
+        }
 
         public static Version Current
         {
             get
             {
-                try { return Version.Parse(File.ReadAllText(Project.At("version.txt")).Trim()); }
+                try { return Version.Parse(CurrentText.Split('-')[0]); }
                 catch (Exception) { return new Version(0, 1, 0); }
             }
         }
@@ -54,7 +64,9 @@ namespace Madden25
             release.Version = Version.Parse(match.Groups[1].Value);
             release.Tag = match.Value;
             release.Notes = ToPlainText(answer.TryGetValue("body", out notes) ? Convert.ToString(notes) : "");
-            return release.Version > Current ? release : null;
+            // The finished version replaces its own test versions.
+            bool finished = release.Version == Current && CurrentText.Contains("-");
+            return release.Version > Current || finished ? release : null;
         }
 
         public static void Install(Release release)
@@ -66,7 +78,7 @@ namespace Madden25
                 !files.ContainsKey("Setup.cmd") || !files.ContainsKey(Path.Combine("launcher", "Launcher.cs")))
                 throw new InvalidDataException("The download is not a complete version of this project. Nothing was changed.");
 
-            string backup = Project.At("backup", "v" + Current + " " + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            string backup = Project.At("backup", "v" + CurrentText + " " + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             List<string> changed = new List<string>(), added = new List<string>();
             try
             {

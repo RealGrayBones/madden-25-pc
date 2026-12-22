@@ -31,3 +31,4 @@ CMakeUserPresets.json
 
 # The launcher picture that the player chose
 /background.image
+/background.image.old

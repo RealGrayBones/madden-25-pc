@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <imgui.h>
 #include <rex/app/app.h>
@@ -251,8 +252,41 @@ constexpr rex::ui::OverlayConfig kOverlays[] = {
 
 }  // namespace
 
+// The keys of the official PC versions (Madden NFL 19 and later), as far as this game has the same
+// controls. The player's own choice in settings.toml wins.
+constexpr std::pair<const char*, const char*> kKeys[] = {
+    {"a", "Space,Return"},             // Snap, and the main choice in a menu
+    {"b", "E,Backspace"},              // The first receiver keys: E, Q, R and F
+    {"x", "Q"},
+    {"y", "R"},
+    {"right_shoulder", "F"},
+    {"left_shoulder", "C"},
+    {"right_trigger", "Shift"},        // Sprint
+    {"left_trigger", "Control"},       // Strafe
+    {"start", "Escape"},
+    {"back", "T,Tab"},                 // Time-out
+    {"lstick_press", "Z"},
+    {"rstick_press", "X"},             // Throw the ball away
+    {"lstick_up", "Up"},               // Move
+    {"lstick_down", "Down"},
+    {"lstick_left", "Left"},
+    {"lstick_right", "Right"},
+    {"rstick_up", "W"},                // Moves such as truck and juke
+    {"rstick_down", "S"},
+    {"rstick_left", "A"},
+    {"rstick_right", "D"},
+    {"dpad_up", "I"},
+    {"dpad_down", "K"},
+    {"dpad_left", "J"},
+    {"dpad_right", "L"},
+};
+
 rex::Result<void> RegisterMenuSettings(rex::SettingsRegistry& settings) {
   g_settings = &settings;
+  for (const auto& [button, keys] : kKeys) {
+    const std::string name = std::string("hid.keybind_") + button;
+    if (auto result = settings.SetText(rex::SettingLayer::kTitle, name, keys); !result) return result;
+  }
   return settings.Register(Own());
 }
 

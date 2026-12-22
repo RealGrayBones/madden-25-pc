@@ -13,7 +13,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Madden 25 launcher")]
 [assembly: AssemblyProduct("Madden 25 PC port (unofficial)")]
-[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 
 namespace Madden25
 {
@@ -65,7 +65,13 @@ namespace Madden25
         // The sources are not the ones that this program was made from.
         static bool IsOutdated(string self)
         {
-            if (!Directory.Exists(Project.At("launcher")) || !File.Exists(Project.At("Setup.cmd"))) return false;
+            if (!Directory.Exists(Project.At("launcher"))) return false;
+            if (!File.Exists(Project.At("Setup.cmd")))
+            {
+                MessageBox.Show("Setup.cmd is missing from this folder, so the launcher cannot update itself. Get it from the project's page on GitHub and put it back.",
+                                "Madden 25", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
             if (File.Exists(SourceStamp)) return File.ReadAllText(SourceStamp) != Project.HashLauncher();
             DateTime built = File.GetLastWriteTimeUtc(self);
             foreach (string file in Directory.GetFiles(Project.At("launcher")))
@@ -121,6 +127,9 @@ namespace Madden25
             Smooth(g);
         }
 
+        public static readonly Color SheetColor = Color.FromArgb(232, 9, 13, 24);
+        public static void Dark(Graphics g, Rectangle area) { using (SolidBrush brush = new SolidBrush(SheetColor)) g.FillRectangle(brush, area); }
+
         public static void Fill(Graphics g, Rectangle bounds, Color back, float radius)
         {
             using (GraphicsPath path = Round(new RectangleF(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), Px(radius)))
@@ -160,23 +169,26 @@ namespace Madden25
     // Holds other controls and shows the picture, or a dark sheet on it.
     class Sheet : Panel
     {
-        public bool Dark;
+        public bool Dark, OnSheet;
         public Sheet() { SetStyle(Theme.Painted, true); }
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.Behind(this, e.Graphics);
-            if (Dark) Theme.Fill(e.Graphics, ClientRectangle, Color.FromArgb(226, 10, 13, 20), 10);
+            if (OnSheet) Theme.Dark(e.Graphics, ClientRectangle);
+            if (Dark) Theme.Fill(e.Graphics, ClientRectangle, Theme.SheetColor, 10);
         }
     }
 
     class Caption : Control
     {
         public StringAlignment Across = StringAlignment.Near;
+        public bool OnSheet;
         public Caption() { SetStyle(Theme.Painted, true); SetStyle(ControlStyles.Selectable, false); }
         protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.Behind(this, e.Graphics);
+            if (OnSheet) Theme.Dark(e.Graphics, ClientRectangle);
             Theme.Write(e.Graphics, Text, Font, ForeColor, ClientRectangle, Across, StringAlignment.Center);
         }
     }
@@ -196,11 +208,11 @@ namespace Madden25
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.Behind(this, e.Graphics);
-            Color color = !Enabled ? Color.FromArgb(120, 128, 142) : Checked || hover ? Theme.Text : Theme.Dim;
-            Theme.Write(e.Graphics, Text, Font, color, new RectangleF(0, 0, Width + 4, Height - Theme.Px(6)), StringAlignment.Near, StringAlignment.Center);
-            if (!Checked && !Focused) return;
-            using (SolidBrush brush = new SolidBrush(!Checked || !Enabled ? Color.FromArgb(120, 128, 142) : Theme.Accent))
-                e.Graphics.FillRectangle(brush, 0, Height - Theme.Px(3), Width, Theme.Px(3));
+            Theme.Dark(e.Graphics, ClientRectangle);
+            Color back = !Enabled ? Color.FromArgb(28, 34, 48) : Checked ? Theme.Accent : hover ? Color.FromArgb(62, 74, 100) : Color.FromArgb(38, 46, 66);
+            Theme.Fill(e.Graphics, ClientRectangle, back, 5);
+            if (Focused) Theme.Outline(e.Graphics, ClientRectangle, Color.White, 5);
+            Theme.Write(e.Graphics, Text, Font, !Enabled ? Theme.Dim : Checked ? Theme.Ink : Theme.Text, ClientRectangle, StringAlignment.Center, StringAlignment.Center);
         }
     }
 
@@ -208,7 +220,6 @@ namespace Madden25
     {
         bool hover;
         public Color Back = Theme.Accent, BackHover = Theme.AccentHover;
-        public float Big;  // The height of display letters, or 0 for normal text.
         public FlatButton()
         {
             SetStyle(Theme.Painted, true);
@@ -219,33 +230,53 @@ namespace Madden25
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.Behind(this, e.Graphics);
+            Theme.Dark(e.Graphics, ClientRectangle);
             Color back = !Enabled ? Theme.Field : hover ? BackHover : Back;
             Theme.Fill(e.Graphics, ClientRectangle, back, 6);
             if (Focused && Enabled) Theme.Outline(e.Graphics, ClientRectangle, Color.White, 5);
             Color ink = Enabled ? Theme.Ink : Theme.Dim;
-            if (Big > 0)
-                Lettering.Draw(e.Graphics, Text, Theme.Px(Big), ink,
-                               new RectangleF(Theme.Px(16), 0, Width - Theme.Px(32), Height), StringAlignment.Center);
-            else Theme.Write(e.Graphics, Text, Font, ink, ClientRectangle, StringAlignment.Center, StringAlignment.Center);
+            Theme.Write(e.Graphics, Text, Font, ink, ClientRectangle, StringAlignment.Center, StringAlignment.Center);
         }
     }
 
-    class TextLink : Button
+    // A line of the main menu. The one with the focus is a bar with the laces of a football.
+    class MenuItem : Button
     {
-        bool hover;
-        public TextLink()
+        public bool Open;  // Its page is showing.
+        public MenuItem()
         {
             SetStyle(Theme.Painted, true);
             Cursor = Cursors.Hand;
         }
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseEnter(EventArgs e) { if (Enabled) Focus(); base.OnMouseEnter(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Theme.Behind(this, e.Graphics);
-            bool lit = hover || Focused;
-            Theme.Write(e.Graphics, Text, Font, lit ? Theme.Text : Theme.Dim, new RectangleF(0, 0, Width + 4, Height), StringAlignment.Near, StringAlignment.Center);
-            if (lit) using (Pen pen = new Pen(Theme.Text)) e.Graphics.DrawLine(pen, 0, Height - 2, Width, Height - 2);
+            Graphics g = e.Graphics;
+            Theme.Behind(this, g);
+            float s = Theme.Scale, w = Width, h = Height;
+            RectangleF text = new RectangleF(22 * s, 0, w - 80 * s, h);
+            if (Focused && Enabled)
+            {
+                PointF[] bar = { new PointF(12 * s, 3 * s), new PointF(w - 3 * s, 3 * s), new PointF(w - 13 * s, h - 3 * s), new PointF(2 * s, h - 3 * s) };
+                using (LinearGradientBrush brush = new LinearGradientBrush(new RectangleF(0, 0, w, h), Color.FromArgb(255, 218, 104), Color.FromArgb(248, 170, 22), 90f)) g.FillPolygon(brush, bar);
+                using (Pen edge = new Pen(Color.White, 2 * s)) g.DrawPolygon(edge, bar);
+                using (Pen lace = new Pen(Color.FromArgb(150, 74, 20), 2.6f * s))
+                {
+                    lace.StartCap = lace.EndCap = LineCap.Round;
+                    float y = h / 2, x = w - 52 * s;
+                    g.DrawLine(lace, x, y, x + 28 * s, y);
+                    for (int i = 0; i < 4; i++) g.DrawLine(lace, x + (2 + i * 8) * s, y - 7 * s, x + (2 + i * 8) * s, y + 7 * s);
+                }
+                Lettering.Draw(g, Text, 21 * s, Theme.Ink, text, StringAlignment.Near);
+                return;
+            }
+            if (Open) using (SolidBrush mark = new SolidBrush(Theme.Accent)) g.FillRectangle(mark, 6 * s, 12 * s, 4 * s, h - 24 * s);
+            RectangleF shadow = text;
+            shadow.Offset(1.5f * s, 2 * s);
+            Lettering.Draw(g, Text, 21 * s, Color.FromArgb(150, 0, 0, 0), shadow, StringAlignment.Near);
+            Lettering.Draw(g, Text, 21 * s, Enabled ? Theme.Text : Color.FromArgb(130, 140, 160), text, StringAlignment.Near);
         }
     }
 
@@ -270,7 +301,7 @@ namespace Madden25
         {
             this.item = item;
             SetStyle(Theme.Painted, true);
-            Size = new Size(Theme.Px(332), Theme.Px(56));
+            Size = new Size(Theme.Px(522), Theme.Px(54));
             if (item.Ok) return;
             FlatButton button = new FlatButton();
             button.Text = action;
@@ -284,7 +315,7 @@ namespace Madden25
         {
             Graphics g = e.Graphics;
             Theme.Behind(this, g);
-            using (SolidBrush sheet = new SolidBrush(Color.FromArgb(226, 10, 13, 20))) g.FillRectangle(sheet, ClientRectangle);
+            Theme.Dark(g, ClientRectangle);
             using (SolidBrush brush = new SolidBrush(item.Ok ? Theme.Good : Theme.Accent))
                 g.FillEllipse(brush, 0, Theme.Px(4), Theme.Px(20), Theme.Px(20));
             using (Pen pen = new Pen(item.Ok ? Color.White : Theme.Ink, Theme.Px(2)))
@@ -310,25 +341,32 @@ namespace Madden25
         {
             SetStyle(Theme.Painted, true);
             Text = text;
-            SetBounds(Theme.Px(16), Theme.Px(12), Theme.Px(332), Theme.Px(44));
+            SetBounds(Theme.Px(20), Theme.Px(14), Theme.Px(500), Theme.Px(34));
         }
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.Behind(this, e.Graphics);
-            using (SolidBrush sheet = new SolidBrush(Color.FromArgb(226, 10, 13, 20))) e.Graphics.FillRectangle(sheet, ClientRectangle);
+            Theme.Dark(e.Graphics, ClientRectangle);
 Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, StringAlignment.Near);
         }
     }
 
+    enum Page { Home, Files, Settings, News }
+
     class LauncherForm : Form
     {
-        const int BaseWidth = 960, BaseHeight = 540;
+        const int BaseWidth = Art.Width, BaseHeight = Art.Height;
         readonly string self;
         Settings settings;
         bool loading, closeAfterGame;
         readonly List<Choice> choices = new List<Choice>();
         readonly Sheet setup = new Sheet();
-        readonly FlatButton play = new FlatButton();
+        readonly MenuItem play = new MenuItem(), files = new MenuItem(), options = new MenuItem(), updates = new MenuItem(), quit = new MenuItem();
+        readonly Sheet settingsPage = new Sheet(), card = new Sheet();
+        readonly Caption headline = new Caption();
+        readonly Pad pad = new Pad();
+        Page page = Page.Home;
+        bool guided;
         readonly ProgressLine progress = new ProgressLine();
         readonly Caption status = new Caption();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -338,9 +376,10 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         List<Requirement> tools;
         bool checking, known;
         readonly Sheet news = new Sheet();
-        TextLink updates;
         Release release;
-        bool showNews, updating, asking;
+        bool updating, asking, canInstall, afterTools;
+        string lastProgress = "";
+        int checks;
 
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
@@ -402,41 +441,59 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         }
 
         // Adds a link and returns where the next one starts.
-        int AddLink(string text, int x, MethodInvoker click)
+        // Adds a setting with its choices side by side.
+        void AddChoices(string title, int y, string[] names, Action<int> chosen, int selected)
         {
-            TextLink link = new TextLink();
-            link.Text = text;
-            link.Font = Theme.Font(12, FontStyle.Regular);
-            link.SetBounds(x, Theme.Px(494), Theme.Measure(text, link.Font), Theme.Px(24));
-            link.Click += delegate { Guard(click); };
-            Controls.Add(link);
-            return link.Right + Theme.Px(24);
-        }
-
-        // Adds a row of choices and returns its right edge.
-        int AddChoices(string title, int x, string[] names, Action<int> chosen, int selected)
-        {
+            settingsPage.Controls.Add(OnSheet(title, 20, y, 130, 38, Theme.Text));
             Sheet group = new Sheet();
             group.AccessibleName = title;
-            Font font = Theme.Font(15, FontStyle.Bold);
-            int at = 0;
+            group.OnSheet = true;
+            group.SetBounds(Theme.Px(152), Theme.Px(y), Theme.Px(names.Length * 98 - 6), Theme.Px(38));
             for (int i = 0; i < names.Length; i++)
             {
                 int index = i;
                 Choice choice = new Choice();
                 choice.Text = names[i];
-                choice.Font = font;
-                choice.SetBounds(at, Theme.Px(22), Theme.Measure(names[i], font), Theme.Px(32));
+                choice.Font = Theme.Font(13, FontStyle.Bold);
+                choice.SetBounds(Theme.Px(i * 98), 0, Theme.Px(92), Theme.Px(38));
                 choice.Checked = i == selected;
                 choice.CheckedChanged += delegate { if (choice.Checked) chosen(index); };
                 group.Controls.Add(choice);
                 choices.Add(choice);
-                at = choice.Right + Theme.Px(20);
             }
-            group.Controls.Add(MakeCaption(title, Theme.Font(12, FontStyle.Regular), Theme.Dim, 0, 0, 120, 20));
-            group.SetBounds(x, Theme.Px(420), at, Theme.Px(56));
-            Controls.Add(group);
-            return group.Right;
+            settingsPage.Controls.Add(group);
+        }
+
+        Caption OnSheet(string text, int x, int y, int width, int height, Color color)
+        {
+            Caption caption = new Caption();
+            caption.OnSheet = true;
+            caption.Text = text;
+            caption.Font = Theme.Font(14, FontStyle.Bold);
+            caption.ForeColor = color;
+            caption.SetBounds(Theme.Px(x), Theme.Px(y), Theme.Px(width), Theme.Px(height));
+            return caption;
+        }
+
+        FlatButton AddButton(Control sheet, string text, int x, int y, int width, MethodInvoker click)
+        {
+            FlatButton button = new FlatButton();
+            button.Text = text;
+            button.Font = Theme.Font(13, FontStyle.Bold);
+            button.Back = Color.FromArgb(176, 184, 198);
+            button.BackHover = Theme.Text;
+            button.SetBounds(Theme.Px(x), Theme.Px(y), Theme.Px(width), Theme.Px(34));
+            button.Click += delegate { Guard(click); };
+            sheet.Controls.Add(button);
+            return button;
+        }
+
+        void AddMenu(MenuItem item, string text, int row, MethodInvoker click)
+        {
+            item.Text = text;
+            item.SetBounds(Theme.Px(46), Theme.Px(208 + row * 54), Theme.Px(318), Theme.Px(48));
+            item.Click += delegate { Guard(click); };
+            Controls.Add(item);
         }
 
         static readonly string[] Displays = { "borderless", "exclusive", "window" };
@@ -467,55 +524,132 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
 
         void Build()
         {
-            Controls.Add(MakeCorner("\u2013", 880, "Minimize", delegate { WindowState = FormWindowState.Minimized; }));
-            Controls.Add(MakeCorner("\u00D7", 916, "Close", delegate { Close(); }));
+            AddMenu(play, "Play", 0, OnPlay);
+            AddMenu(files, "Game files", 1, delegate { Toggle(Page.Files); });
+            AddMenu(options, "Settings", 2, delegate { Toggle(Page.Settings); });
+            AddMenu(updates, "Check for updates", 3, delegate { CheckForUpdates(true); });
+            AddMenu(quit, "Quit", 4, Close);
+            Controls.Add(MakeCorner("\u2013", BaseWidth - 80, "Minimize", delegate { WindowState = FormWindowState.Minimized; }));
+            Controls.Add(MakeCorner("\u00D7", BaseWidth - 44, "Close", delegate { Close(); }));
 
-            int next = AddChoices("Resolution", Theme.Px(42), Settings.Resolutions,
-                                  delegate(int i) { settings.Resolution = Settings.Resolutions[i]; Chosen(); },
-                                  Array.IndexOf(Settings.Resolutions, settings.Resolution));
-            AddChoices("Display", next + Theme.Px(32), DisplayNames,
+            foreach (Sheet sheet in new Sheet[] { setup, settingsPage, news })
+            {
+                sheet.Dark = true;
+                sheet.Visible = false;
+                sheet.SetBounds(Theme.Px(430), Theme.Px(178), Theme.Px(562), Theme.Px(344));
+                Controls.Add(sheet);
+            }
+            settingsPage.Controls.Add(new SheetTitle("Settings"));
+            AddChoices("Resolution", 66, Settings.Resolutions,
+                       delegate(int i) { settings.Resolution = Settings.Resolutions[i]; Chosen(); }, Array.IndexOf(Settings.Resolutions, settings.Resolution));
+            AddChoices("Display", 118, DisplayNames,
                        delegate(int i) { settings.Display = Displays[i]; Chosen(); }, Math.Max(0, Array.IndexOf(Displays, settings.Display)));
+            settingsPage.Controls.Add(OnSheet("Background", 20, 172, 130, 34, Theme.Text));
+            AddButton(settingsPage, "Choose picture", 152, 172, 130, ChooseBackground);
+            AddButton(settingsPage, "Use the stadium", 290, 172, 136, delegate
+            {
+                // Kept as a copy, so a picture never gets lost.
+                if (File.Exists(Art.BackgroundFile)) { File.Copy(Art.BackgroundFile, Art.BackgroundFile + ".old", true); File.Delete(Art.BackgroundFile); }
+                Redraw();
+            });
+            settingsPage.Controls.Add(OnSheet("Desktop", 20, 224, 130, 34, Theme.Text));
+            AddButton(settingsPage, "Make a shortcut", 152, 224, 130, delegate { Shortcut.Create(self); status.Text = "The shortcut is on your desktop."; });
+            Caption more = OnSheet("Press F1 in the game for more: smooth edges, texture detail, controller, sound and Discord.", 20, 284, 522, 40, Theme.Dim);
+            more.Font = Theme.Font(12, FontStyle.Regular);
+            settingsPage.Controls.Add(more);
 
-            setup.Dark = true;
-            setup.SetBounds(Theme.Px(556), Theme.Px(52), Theme.Px(364), Theme.Px(320));
-            setup.Visible = false;
-            Controls.Add(setup);
+            card.Dark = true;
+            card.SetBounds(Theme.Px(672), Theme.Px(534), Theme.Px(320), Theme.Px(62));
+            headline.OnSheet = status.OnSheet = true;
+            headline.Font = Theme.Font(14, FontStyle.Bold);
+            headline.ForeColor = Theme.Accent;
+            headline.SetBounds(Theme.Px(14), Theme.Px(6), Theme.Px(292), Theme.Px(19));
+            status.Font = Theme.Font(12, FontStyle.Regular);
+            status.ForeColor = Theme.Text;
+            status.SetBounds(Theme.Px(14), Theme.Px(25), Theme.Px(292), Theme.Px(33));
+            card.Controls.Add(headline);
+            card.Controls.Add(status);
+            Controls.Add(card);
 
-            play.Big = 32;
-            play.SetBounds(Theme.Px(684), Theme.Px(400), Theme.Px(236), Theme.Px(76));
-            play.Click += delegate { Guard(OnPlay); };
-            Controls.Add(play);
-            AcceptButton = play;
+            Controls.Add(MakeCaption("Unofficial PC port  v" + Updater.CurrentText, Theme.Font(12, FontStyle.Regular), Theme.Dim, 48, 604, 300, 22));
+            Caption hints = MakeCaption("\u25B2\u25BC  Move      Enter or A  Select      Esc or B  Back", Theme.Font(12, FontStyle.Regular), Theme.Dim, 592, 604, 400, 22);
+            hints.Across = StringAlignment.Far;
+            Controls.Add(hints);
 
             progress.SetBounds(0, Theme.Px(BaseHeight - 4), Theme.Px(BaseWidth), Theme.Px(4));
             Controls.Add(progress);
 
-            int x = AddLink("Desktop shortcut", Theme.Px(42), delegate
+            System.Windows.Forms.Timer reader = new System.Windows.Forms.Timer();
+            reader.Interval = 40;
+            reader.Tick += delegate { if (Form.ActiveForm == this) foreach (Keys key in pad.Read()) Press(key); };
+            reader.Start();
+            Shown += delegate { play.Focus(); };
+        }
+
+        void Toggle(Page wanted) { page = page == wanted ? Page.Home : wanted; ShowState(); }
+
+        protected override bool ProcessCmdKey(ref Message message, Keys key)
+        {
+            return key == Keys.Up || key == Keys.Down || key == Keys.Left || key == Keys.Right || key == Keys.Escape ? Press(key) : base.ProcessCmdKey(ref message, key);
+        }
+
+        // One key of the keyboard, or a button of the controller as a key.
+        bool Press(Keys key)
+        {
+            Control at = ActiveControl;
+            while (at is ContainerControl && ((ContainerControl)at).ActiveControl != null) at = ((ContainerControl)at).ActiveControl;
+            if (key == Keys.Escape)
             {
-                Shortcut.Create(self);
-                status.Text = "The shortcut is on your desktop.";
-            });
-            x = AddLink("Change ISO", x, ChooseIso);
-            x = AddLink("Background", x, ChooseBackground);
-            x = AddLink("Logs", x, delegate
+                MenuItem back = page == Page.Files ? files : page == Page.Settings ? options : page == Page.News ? updates : null;
+                if (back == null) return true;
+                page = Page.Home;
+                ShowState();
+                back.Focus();
+            }
+            else if (key == Keys.Enter)
             {
-                Directory.CreateDirectory(Project.Reports);
-                Process.Start("explorer.exe", "\"" + Project.Reports + "\"");
-            });
+                if (at is Button && at.Enabled) ((Button)at).PerformClick();
+            }
+            else MoveFocus(at, key);
+            return true;
+        }
 
-            x = AddLink("Check for updates", x, delegate { CheckForUpdates(true); });
-            updates = (TextLink)Controls[Controls.Count - 1];
+        // Goes to the closest control in a direction.
+        void MoveFocus(Control at, Keys key)
+        {
+            List<Control> all = new List<Control>();
+            Collect(this, all);
+            if (all.Count == 0) return;
+            if (at == null || !all.Contains(at)) { all[0].Focus(); return; }
+            Rectangle from = at.RectangleToScreen(at.ClientRectangle);
+            bool sideways = key == Keys.Left || key == Keys.Right;
+            int sign = key == Keys.Right || key == Keys.Down ? 1 : -1;
+            Control best = null;
+            float least = float.MaxValue;
+            foreach (Control control in all)
+            {
+                Rectangle to = control.RectangleToScreen(control.ClientRectangle);
+                // The menu is a column of its own: up and down stay on their side.
+                if (!sideways && control is MenuItem != at is MenuItem) continue;
+                float ahead = sign * (sideways ? to.Left - from.Left : to.Top - from.Top);
+                float beside = Math.Abs(sideways ? to.Top - from.Top : to.Left - from.Left);
+                if (control == at || ahead < Theme.Px(6)) continue;
+                float cost = ahead + beside * (sideways ? 3 : .4f);
+                if (cost < least) { least = cost; best = control; }
+            }
+            if (best is Choice && best.Parent != at.Parent)
+                foreach (Control other in best.Parent.Controls) if (other is Choice && ((Choice)other).Checked) best = other;
+            if (best != null) best.Focus();
+        }
 
-            news.Dark = true;
-            news.SetBounds(setup.Left, setup.Top, setup.Width, setup.Height);
-            news.Visible = false;
-            Controls.Add(news);
-
-            status.Font = Theme.Font(12, FontStyle.Regular);
-            status.ForeColor = Theme.Dim;
-            status.Across = StringAlignment.Far;
-            status.SetBounds(x, Theme.Px(482), Theme.Px(920) - x, Theme.Px(46));
-            Controls.Add(status);
+        static void Collect(Control parent, List<Control> all)
+        {
+            foreach (Control control in parent.Controls)
+            {
+                if (!control.Visible || !control.Enabled) continue;
+                if (control is MenuItem || control is FlatButton || control is Choice) all.Add(control);
+                else Collect(control, all);
+            }
         }
 
         Caption MakeCorner(string text, int x, string name, EventHandler click)
@@ -542,6 +676,11 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                     if (test == null) { Problem("Windows cannot read that picture. Try a .jpg or .png file."); return; }
                 File.WriteAllBytes(Art.BackgroundFile, data);
             }
+            Redraw();
+        }
+
+        void Redraw()
+        {
             Bitmap old = Theme.Backdrop;
             Theme.Backdrop = Art.Draw(ClientSize.Width, ClientSize.Height);
             old.Dispose();
@@ -563,12 +702,14 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         void Recheck()
         {
             checking = true;
+            int check = ++checks;
             string path = settings.Iso;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 IsoState foundIso = IsoCheck.Check(path);
                 bool current = false;
                 List<Requirement> found = null;
+                bool winget = Toolchain.CanInstall;
                 try
                 {
                     current = Project.IsUpToDate();
@@ -583,12 +724,15 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                     while (!IsHandleCreated) Thread.Sleep(20);
                     BeginInvoke((MethodInvoker)delegate
                     {
+                        if (check != checks) return;  // A newer check is on its way.
                         checking = false;
                         known = true;
                         iso = foundIso;
                         upToDate = current;
                         tools = found;
+                        canInstall = winget;
                         ShowState();
+                        if (afterTools) { afterTools = false; TellWhatIsMissing(); }
                     });
                 }
                 catch (InvalidOperationException)
@@ -618,71 +762,91 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         void ShowState()
         {
             bool busy = job != null || updating;
-            bool ready = IsUsable(iso);
-            if (tools != null) foreach (Requirement tool in tools) ready = ready && tool.Ok;
+            bool installing = job != null && job.Kind == JobKind.Tools;
+            List<string> missing = new List<string>();
+            if (tools != null) foreach (Requirement tool in tools) if (!tool.Ok) missing.Add(tool.Id);
+            bool ready = IsUsable(iso) && missing.Count == 0;
             bool first = !File.Exists(Project.GameExe);
-            news.Visible = !busy && showNews;
-            bool showSetup = !busy && known && !ready && !showNews;
+            // Shows a new player what to do.
+            if (known && !ready && !guided) { guided = true; if (page == Page.Home) page = Page.Files; }
 
-            if (showSetup) FillSetup();
-            setup.Visible = showSetup;
+            if (page == Page.Files || installing) FillSetup();
+            setup.Visible = page == Page.Files;
+            settingsPage.Visible = page == Page.Settings;
+            news.Visible = page == Page.News;
+            files.Open = page == Page.Files;
+            options.Open = page == Page.Settings;
+            updates.Open = page == Page.News;
+            foreach (MenuItem item in new MenuItem[] { files, options, updates }) item.Invalidate();
             foreach (Choice choice in choices) choice.Enabled = !busy;
-            progress.Visible = updating || job != null && job.Kind == JobKind.Update;
-            play.Enabled = !busy && known && ready;
+            progress.Visible = updating || job != null && job.Kind != JobKind.Game;
+            bool hadFocus = play.Focused;
+            play.Enabled = !busy;
             updates.Enabled = !busy;
-            if (updating)
+            if (hadFocus && !play.Enabled) files.Focus();
+            if (updating) { Say("Updating", "UPDATING", "Downloading version " + release.Version + "..."); return; }
+            if (installing) { Say("Installing the tools", "INSTALLING", job.Progress); return; }
+            if (busy) { Say(job.Kind == JobKind.Update ? "Building the game" : "Have fun", job.Kind == JobKind.Update ? "BUILDING" : "PLAYING", job.Kind == JobKind.Update ? job.Progress : "The game is running."); return; }
+            if (!known) { Say("One moment", "PLAY", "Checking your files..."); return; }
+            if (!IsUsable(iso)) { Say("Needs your game", "CHOOSE ISO", "Choose the ISO of your own copy of Madden NFL 25."); return; }
+            if (missing.Count > 0)
             {
-                play.Text = "UPDATING";
-                status.Text = "Downloading version " + release.Version + "...";
+                if (canInstall) Say("Needs " + missing.Count + (missing.Count == 1 ? " tool" : " tools"), "INSTALL TOOLS", "Uses Windows' own installer. By pressing it you accept the licenses of the tools.");
+                else Say("Needs tools", "GET TOOLS", "Use the Get buttons, then come back here.");
                 return;
             }
-            if (busy)
+            if (!upToDate)
             {
-                play.Text = job.Kind == JobKind.Update ? "BUILDING" : "PLAYING";
+                if (first) Say("Ready to build", "BUILD AND PLAY", "About 10 minutes on a fast PC, longer on others. Only once.");
+                else Say("An update is ready", "UPDATE AND PLAY", "Takes a few minutes, then the game starts.");
                 return;
             }
-            if (!known)
-            {
-                play.Text = "PLAY";
-                status.Text = "Checking...";
-            }
-            else if (!ready)
-            {
-                play.Text = "PLAY";
-                status.Text = "Fix the items above, then come back here.";
-            }
-            else if (!upToDate)
-            {
-                play.Text = first ? "BUILD AND PLAY" : "UPDATE AND PLAY";
-                status.Text = first ? "The first build makes the game from your ISO. It takes 10 minutes on a fast PC, longer on others."
-                                    : "An update is ready. It takes a few minutes, then the game starts.";
-            }
-            else
-            {
-                play.Text = "PLAY";
-                if (settings.Resolution == "1080p" && settings.Display == "borderless" && Screen.FromControl(this).Bounds.Height > 1080)
-                    status.Text = "Borderless uses your monitor's size. Pick Fullscreen or Window for 1080p.";
-                else status.Text = iso == IsoState.OtherVersion ? "Ready, but this is a different version of the game." : "Ready to play.";
-            }
+            if (settings.Resolution == "1080p" && settings.Display == "borderless" && Screen.FromControl(this).Bounds.Height > 1080)
+                Say("Ready to play", "PLAY", "Borderless uses your monitor's size. Pick Fullscreen or Window for 1080p.");
+            else Say("Ready to play", "PLAY", iso == IsoState.OtherVersion ? "This is a different version of the game." : settings.Resolution + ", " + DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))].ToLowerInvariant());
+        }
+
+        void Say(string head, string button, string text)
+        {
+            headline.Text = head;
+            play.Text = button;
+            play.Invalidate();
+            status.Text = text;
         }
 
         void FillSetup()
         {
+            bool hadFocus = setup.ContainsFocus;
             while (setup.Controls.Count > 0) setup.Controls[0].Dispose();
-            setup.Controls.Add(new SheetTitle("Before you play"));
+            setup.Controls.Add(new SheetTitle("Game files"));
             List<Control> rows = new List<Control>();
             rows.Add(new RequirementRow(DescribeIso(), "Choose", delegate { Guard(ChooseIso); }));
             if (tools != null)
                 foreach (Requirement tool in tools)
                 {
                     string url = tool.Url;
-                    rows.Add(new RequirementRow(tool, "Get", delegate { Guard(delegate { Process.Start(url); }); }));
+                    rows.Add(new RequirementRow(tool, "Get", delegate { Guard(delegate { if (job == null) Process.Start(url); }); }));
                 }
+            else if (known)
+            {
+                Requirement game = new Requirement();
+                game.Name = "The game";
+                game.Ok = true;
+                game.Detail = "Built and up to date";
+                rows.Add(new RequirementRow(game, "", null));
+            }
             for (int i = 0; i < rows.Count; i++)
             {
-                rows[i].Location = new Point(Theme.Px(16), Theme.Px(66 + i * 62));
+                rows[i].Location = new Point(Theme.Px(20), Theme.Px(56 + i * 58));
                 setup.Controls.Add(rows[i]);
             }
+            AddButton(setup, "Change ISO", 20, 296, 110, ChooseIso);
+            AddButton(setup, "Open logs", 138, 296, 104, delegate
+            {
+                Directory.CreateDirectory(Project.Reports);
+                Process.Start("explorer.exe", "\"" + Project.Reports + "\"");
+            });
+            if (hadFocus && page == Page.Files) files.Focus();
         }
 
         void ChooseIso()
@@ -707,7 +871,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         // Asks GitHub. Without a click it says nothing when there is no news or no connection.
         void CheckForUpdates(bool clicked)
         {
-            if (release != null) { showNews = true; ShowState(); return; }
+            if (release != null) { if (clicked) Toggle(Page.News); return; }
             if (asking || job != null) return;
             asking = true;
             if (clicked) status.Text = "Checking for updates...";
@@ -717,13 +881,14 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 release = (Release)found;
                 if (release != null)
                 {
-                    updates.Text = "Update to " + release.Version;
+                    updates.Text = "New version";
                     FillNews();
-                    showNews = true;
-                    if (job == null) ShowState();
+                    if (page == Page.Home || clicked) page = Page.News;
+                    ShowState();
+                    if (page == Page.News && Form.ActiveForm == this) news.Controls[2].Focus();
                 }
                 else if (clicked && job == null)
-                    status.Text = error == null ? "You have the newest version, " + Updater.Current + "." : "Could not check for updates. Try again later.";
+                    status.Text = error == null ? "You have the newest version, " + Updater.CurrentText + "." : "Could not check for updates. Try again later.";
             });
         }
 
@@ -777,35 +942,58 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             notes.Text = release.Notes == "" ? "No description." : release.Notes;
             notes.AccessibleName = "What is new";
             notes.TabStop = false;
-            notes.SetBounds(Theme.Px(16), Theme.Px(60), Theme.Px(336), Theme.Px(196));
+            notes.SetBounds(Theme.Px(20), Theme.Px(56), Theme.Px(526), Theme.Px(226));
             news.Controls.Add(notes);
-            FlatButton install = new FlatButton(), later = new FlatButton();
-            install.Text = "Update now";
-            install.Font = later.Font = Theme.Font(13, FontStyle.Bold);
-            install.SetBounds(Theme.Px(16), Theme.Px(272), Theme.Px(116), Theme.Px(34));
-            install.Click += delegate { Guard(InstallUpdate); };
-            later.Text = "Later";
-            later.Back = Color.FromArgb(176, 184, 198);
-            later.BackHover = Theme.Text;
-            later.SetBounds(Theme.Px(142), Theme.Px(272), Theme.Px(76), Theme.Px(34));
-            later.Click += delegate { showNews = false; ShowState(); };
-            news.Controls.Add(install);
-            news.Controls.Add(later);
+            FlatButton install = AddButton(news, "Update to " + release.Version, 20, 296, 140, InstallUpdate);
+            install.Back = Theme.Accent;
+            install.BackHover = Theme.AccentHover;
+            AddButton(news, "Later", 168, 296, 80, delegate { Press(Keys.Escape); });
         }
 
         void OnPlay()
         {
             if (job != null || updating || !known) return;
+            if (!IsUsable(iso)) { ChooseIso(); return; }
+            if (tools != null && tools.Exists(delegate(Requirement tool) { return !tool.Ok; }))
+            {
+                page = Page.Files;
+                if (canInstall) InstallTools(); else ShowState();
+                return;
+            }
             if (Project.IsGameRunning()) { Problem("The game is already running."); return; }
             settings.Save();
             if (upToDate) StartGame(); else job = Job.StartUpdate();
             ShowState();
         }
 
+        void InstallTools()
+        {
+            List<string> ids = new List<string>();
+            foreach (Requirement tool in tools) if (!tool.Ok) ids.Add(tool.Id);
+            try { job = Job.StartTools(ids); }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                Problem("Windows did not get permission, so nothing was installed. Press the button again and choose Yes, or use the Get buttons.");
+                return;
+            }
+            ShowState();
+        }
+
+        void TellWhatIsMissing()
+        {
+            if (tools == null) return;
+            List<string> names = new List<string>();
+            foreach (Requirement tool in tools) if (!tool.Ok) names.Add(tool.Name);
+            if (names.Count > 0)
+                Problem("Still missing: " + string.Join(", ", names.ToArray()) + ".\n\nRestart your PC and open the launcher again. " +
+                        "If it is still missing then, use its Get button. The log is install-tools.log in the reports folder.");
+        }
+
         void StartGame()
         {
             job = Job.StartGame(settings);
             status.Text = "Starting the game...";
+            page = Page.Home;
             // Out of the way, so the game's window gets the focus.
             WindowState = FormWindowState.Minimized;
         }
@@ -818,8 +1006,10 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             {
                 if (job.HasExited) { Finish(); return; }
                 TimeSpan time = DateTime.Now - job.Started;
-                if (job.Kind == JobKind.Update)
+                if (job.Kind != JobKind.Game)
                 {
+                    // One tool is done, so its line in the list can change.
+                    if (job.Kind == JobKind.Tools && job.Progress != lastProgress && !checking) { lastProgress = job.Progress; Recheck(); }
                     status.Text = string.Format("{0} {1}:{2:00}", job.Progress, (int)time.TotalMinutes, time.Seconds);
                     progress.Invalidate();
                 }
@@ -838,6 +1028,13 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         {
             Job done = job;
             job = null;
+            if (done.Kind == JobKind.Tools)
+            {
+                afterTools = true;
+                Recheck();
+                ShowState();
+                return;
+            }
             if (done.Kind == JobKind.Update)
             {
                 if (done.ExitCode == 0)
@@ -864,6 +1061,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             WindowState = FormWindowState.Normal;
             Activate();
             ShowState();
+            play.Focus();
             Recheck();
             if (done.ExitCode != 0) { Problem("The game could not start.\n\n" + done.Errors); return; }
             string crash = done.FindCrash();
@@ -874,10 +1072,11 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
 
         void OnClosing(object sender, FormClosingEventArgs e)
         {
-            if (job != null && job.Kind == JobKind.Update && e.CloseReason == CloseReason.UserClosing)
+            if (job != null && job.Kind != JobKind.Game && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
-                Problem("The game is still building. You can close this window when it is done.");
+                Problem(job.Kind == JobKind.Tools ? "The tools are still installing. You can close this window when they are done."
+                                                  : "The game is still building. You can close this window when it is done.");
                 return;
             }
             if (updating && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }
@@ -888,143 +1087,6 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 closeAfterGame = true;
                 Hide();
             }
-        }
-    }
-
-    // The picture behind everything: the player's own, or a play drawn in chalk.
-    static class Art
-    {
-        // Ignored by git, so nobody uploads a picture that is not theirs to share.
-        public static string BackgroundFile { get { return Project.At("background.image"); } }
-
-        public static Bitmap Read(byte[] data)
-        {
-            try
-            {
-                using (MemoryStream stream = new MemoryStream(data))
-                using (Image image = Image.FromStream(stream)) return new Bitmap(image);
-            }
-            catch (ArgumentException) { return null; }
-            catch (ExternalException) { return null; }
-        }
-
-        public static Bitmap Draw(int width, int height)
-        {
-            Bitmap picture = null;
-            try { if (File.Exists(BackgroundFile)) picture = Read(File.ReadAllBytes(BackgroundFile)); }
-            catch (IOException) { }
-            Bitmap result = new Bitmap(width, height);
-            using (Graphics g = Graphics.FromImage(result))
-            {
-                Theme.Smooth(g);
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                if (picture != null)
-                {
-                    // Fills the window and keeps the proportions. What is too tall loses more at the bottom.
-                    float scale = Math.Max(width / (float)picture.Width, height / (float)picture.Height);
-                    float w = picture.Width * scale, h = picture.Height * scale;
-                    g.DrawImage(picture, new RectangleF((width - w) / 2, (height - h) * .35f, w, h));
-                    picture.Dispose();
-                }
-                else Chalkboard(g, width, height);
-                Shade(g, new RectangleF(0, 0, width, height * .22f), 110, 0);
-                Shade(g, new RectangleF(0, height * .38f, width, height * .42f), 0, 232);
-                using (SolidBrush solid = new SolidBrush(Color.FromArgb(232, Theme.Night))) g.FillRectangle(solid, 0, height * .8f, width, height * .2f + 1);
-                float s = Theme.Scale;
-                RectangleF area = new RectangleF(40 * s, 308 * s, 640 * s, 82 * s), shadow = area;
-                shadow.Offset(0, 3 * s);
-                Lettering.Draw(g, "MADDEN 25", 80 * s, Color.FromArgb(110, 0, 0, 0), shadow, StringAlignment.Near);
-                Lettering.Draw(g, "MADDEN 25", 80 * s, Color.White, area, StringAlignment.Near);
-            }
-            return result;
-        }
-
-        static void Shade(Graphics g, RectangleF area, int from, int to)
-        {
-            RectangleF brushArea = new RectangleF(area.X, area.Y - 1, area.Width, area.Height + 2);
-            using (LinearGradientBrush brush = new LinearGradientBrush(brushArea, Color.FromArgb(from, Theme.Night), Color.FromArgb(to, Theme.Night), 90f))
-                g.FillRectangle(brush, area);
-        }
-
-        static readonly Color Chalk = Color.FromArgb(235, 243, 241, 228);
-        static readonly Color ChalkYellow = Color.FromArgb(245, 255, 216, 77);
-
-        static void Chalkboard(Graphics g, int width, int height)
-        {
-            using (SolidBrush board = new SolidBrush(Color.FromArgb(15, 44, 37))) g.FillRectangle(board, 0, 0, width, height);
-            using (GraphicsPath glow = new GraphicsPath())
-            {
-                glow.AddEllipse(width * .15f, -height * .5f, width * 1.0f, height * 1.5f);
-                using (PathGradientBrush brush = new PathGradientBrush(glow))
-                {
-                    brush.CenterColor = Color.FromArgb(37, 92, 72);
-                    brush.SurroundColors = new Color[] { Color.FromArgb(0, 15, 44, 37) };
-                    g.FillPath(brush, glow);
-                }
-            }
-            GraphicsState state = g.Save();
-            g.ScaleTransform(Theme.Scale, Theme.Scale);
-            Random random = new Random(25);
-            Color faint = Color.FromArgb(34, 243, 241, 228);
-            foreach (float y in new float[] { 60, 130, 270, 340 }) Stroke(g, random, faint, 40, y, 920, y);
-            for (float x = 330; x < 910; x += 17) Stroke(g, random, Color.FromArgb(120, Chalk), x, 200, x + 6, 200);
-            foreach (float x in new float[] { 510, 560, 660, 710, 380, 868 }) Ring(g, random, x, 228);
-            Ring(g, random, 778, 250);
-            Ring(g, random, 610, 278);
-            Ring(g, random, 610, 326);
-            Stroke(g, random, Chalk, 597, 215, 623, 215); Stroke(g, random, Chalk, 623, 215, 623, 241);
-            Stroke(g, random, Chalk, 623, 241, 597, 241); Stroke(g, random, Chalk, 597, 241, 597, 215);
-            foreach (PointF p in new PointF[] { new PointF(520, 172), new PointF(582, 172), new PointF(642, 172), new PointF(704, 172), new PointF(552, 118),
-                                                new PointF(668, 118), new PointF(380, 146), new PointF(868, 140), new PointF(700, 58) })
-            {
-                Stroke(g, random, Color.FromArgb(190, Chalk), p.X - 9, p.Y - 9, p.X + 9, p.Y + 9);
-                Stroke(g, random, Color.FromArgb(190, Chalk), p.X + 9, p.Y - 9, p.X - 9, p.Y + 9);
-            }
-            Route(g, random, new PointF[] { new PointF(380, 210), new PointF(380, 34) });
-            Route(g, random, new PointF[] { new PointF(868, 210), new PointF(868, 96), new PointF(862, 76), new PointF(846, 64), new PointF(770, 40) });
-            Route(g, random, new PointF[] { new PointF(778, 232), new PointF(778, 160), new PointF(772, 148), new PointF(758, 144), new PointF(616, 144) });
-            g.Restore(state);
-        }
-
-        // Three thin uneven lines look like one line of chalk.
-        static void Stroke(Graphics g, Random random, Color color, float x1, float y1, float x2, float y2)
-        {
-            float length = (float)Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-            int steps = Math.Max(2, (int)(length / 3));
-            for (int pass = 0; pass < 3; pass++)
-            {
-                PointF[] points = new PointF[steps + 1];
-                for (int i = 0; i <= steps; i++)
-                {
-                    float t = i / (float)steps;
-                    points[i] = new PointF(x1 + (x2 - x1) * t + (float)random.NextDouble() * 1.9f - .95f, y1 + (y2 - y1) * t + (float)random.NextDouble() * 1.9f - .95f);
-                }
-                using (Pen pen = new Pen(Color.FromArgb(color.A * 3 / 4, color), 1.7f)) g.DrawLines(pen, points);
-            }
-        }
-
-        static void Ring(Graphics g, Random random, float x, float y)
-        {
-            for (int pass = 0; pass < 3; pass++)
-            {
-                PointF[] points = new PointF[28];
-                for (int i = 0; i < points.Length; i++)
-                {
-                    double angle = i * 2 * Math.PI / points.Length, radius = 13 + random.NextDouble() * 1.9 - .95;
-                    points[i] = new PointF(x + (float)(Math.Cos(angle) * radius), y + (float)(Math.Sin(angle) * radius));
-                }
-                using (Pen pen = new Pen(Color.FromArgb(180, Chalk), 1.7f)) g.DrawPolygon(pen, points);
-            }
-        }
-
-        static void Route(Graphics g, Random random, PointF[] points)
-        {
-            for (int i = 1; i < points.Length; i++) Stroke(g, random, ChalkYellow, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y);
-            PointF end = points[points.Length - 1], before = points[points.Length - 2];
-            double angle = Math.Atan2(end.Y - before.Y, end.X - before.X);
-            foreach (double side in new double[] { 2.55, -2.55 })
-                Stroke(g, random, ChalkYellow, end.X, end.Y, end.X + (float)Math.Cos(angle + side) * 19, end.Y + (float)Math.Sin(angle + side) * 19);
         }
     }
 }
