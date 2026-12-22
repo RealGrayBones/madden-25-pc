@@ -287,6 +287,8 @@ rex::Result<void> RegisterMenuSettings(rex::SettingsRegistry& settings) {
     const std::string name = std::string("hid.keybind_") + button;
     if (auto result = settings.SetText(rex::SettingLayer::kTitle, name, keys); !result) return result;
   }
+  // On, because the controller keeps working and the game shows the buttons of what the player uses.
+  if (auto result = settings.SetText(rex::SettingLayer::kTitle, "hid.mnk_mode", "true"); !result) return result;
   return settings.Register(Own());
 }
 

@@ -1,8 +1,8 @@
 diff --git a/include/rex/gpu/graphics_system.h b/include/rex/gpu/graphics_system.h
-index 47adebb..3a50f4e 100644
+index 47adebb..e9563b9 100644
 --- a/include/rex/gpu/graphics_system.h
 +++ b/include/rex/gpu/graphics_system.h
-@@ -18,8 +18,36 @@
+@@ -18,8 +18,41 @@
  #include <rex/settings_registry.h>
  #include <rex/types.h>
  
@@ -12,16 +12,21 @@ index 47adebb..3a50f4e 100644
 +
  namespace rex::gpu {
  
-+/** A 2D texture in guest memory, as the title describes it. */
++/** A 2D texture or an array of them in guest memory, as the title describes it. */
 +struct TextureLoad {
 +  u32 address = 0; /**< Physical address of the base level. */
 +  u32 width = 0;
 +  u32 height = 0;
++  u32 layers = 1;
 +  u32 format = 0;     /**< A xenos::TextureFormat. */
 +  u32 endianness = 0; /**< A xenos::Endian. */
 +  u32 pitch = 0;      /**< In texels. */
 +  u32 size = 0;       /**< Bytes of the base level. */
 +  bool tiled = false;
++  u32 mip_address = 0;   /**< Physical address of the smaller levels. */
++  u32 mip_size = 0;      /**< Bytes of all smaller levels. */
++  u32 mip_max_level = 0; /**< The last level, 0 when there is only the base level. */
++  bool packed_mips = false;
 +};
 +
 +/** Sees textures before they are used, and can change them in guest memory. */
@@ -29,7 +34,7 @@ index 47adebb..3a50f4e 100644
 + public:
 +  virtual ~ITextureLoadListener() = default;
 +
-+  /** Called on the GPU thread before the base level of a changed texture is read. */
++  /** Called on the GPU thread before a changed texture is read. */
 +  virtual void OnTextureLoad(const TextureLoad& load, IPhysicalMemory& memory) = 0;
 +
 +  /** Called on the GPU thread at the start of each frame. */
@@ -39,7 +44,7 @@ index 47adebb..3a50f4e 100644
  struct FrameStats {
    f64 frame_time_ms = 0.0; /**< Average time between title frames over the last second. */
    f64 fps = 0.0;
-@@ -55,7 +83,7 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
+@@ -55,7 +88,7 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
   * Vd calls and GPU register accesses to a Xenos driver. With no driver a project that presents
   * itself calls ReportFrame and UISystem::DrawOverlays from its own present.
   */
@@ -48,7 +53,7 @@ index 47adebb..3a50f4e 100644
    virtual GraphicsSettings& GetSettings() = 0;
  
    virtual bool HasDriver() const = 0;
-@@ -70,6 +98,15 @@ REX_DECLARE_INTERFACE(IGraphicsSystem, 4)
+@@ -70,6 +103,15 @@ REX_DECLARE_INTERFACE(IGraphicsSystem, 4)
  
    /** Returns the frame counters. Any thread. The result is a snapshot. */
    virtual FrameStats GetFrameStats() const = 0;
@@ -430,7 +435,7 @@ index ee5c81c..6e86ef2 100644
  
    Microsoft::WRL::ComPtr<ID3D12QueryHeap> occlusion_query_heap_;
 diff --git a/src/gpu/xenos/pipeline/texture/cache.cpp b/src/gpu/xenos/pipeline/texture/cache.cpp
-index 8f92148..45f3208 100644
+index 8f92148..a8dfd56 100644
 --- a/src/gpu/xenos/pipeline/texture/cache.cpp
 +++ b/src/gpu/xenos/pipeline/texture/cache.cpp
 @@ -16,6 +16,7 @@
@@ -452,13 +457,12 @@ index 8f92148..45f3208 100644
  }
  
  void TextureCache::MarkRangeAsResolved(u32 start_unscaled, u32 length_unscaled) {
-@@ -210,6 +215,24 @@ bool TextureCache::PrepareTextureLoad(Texture& texture, PendingTextureLoad& pend
+@@ -210,6 +215,28 @@ bool TextureCache::PrepareTextureLoad(Texture& texture, PendingTextureLoad& pend
    pending_range_count_out = 0;
  
    TextureKey texture_key = texture.GetKey();
-+  if (base_outdated && !texture_key.scaled_resolve &&
-+      texture_key.dimension == xenos::DataDimension::k2DOrStacked &&
-+      texture_key.GetDepthOrArraySize() == 1) {
++  if (!texture_key.scaled_resolve && texture_key.base_page != 0 &&
++      texture_key.dimension == xenos::DataDimension::k2DOrStacked) {
 +    // Before the memory is read, so that a change by the listener is in this load.
 +    IGraphicsSystem* graphics = REX_GRAPHICS();
 +    if (ITextureLoadListener* listener = graphics ? graphics->GetTextureLoadListener() : nullptr) {
@@ -466,18 +470,23 @@ index 8f92148..45f3208 100644
 +          {.address = static_cast<u32>(texture_key.base_page) << 12,
 +           .width = texture_key.GetWidth(),
 +           .height = texture_key.GetHeight(),
++           .layers = texture_key.GetDepthOrArraySize(),
 +           .format = static_cast<u32>(texture_key.format),
 +           .endianness = static_cast<u32>(texture_key.endianness),
 +           .pitch = static_cast<u32>(texture_key.pitch) << 5,
 +           .size = texture.GetGuestBaseSize(),
-+           .tiled = texture_key.tiled != 0},
++           .tiled = texture_key.tiled != 0,
++           .mip_address = static_cast<u32>(texture_key.mip_page) << 12,
++           .mip_size = texture.GetGuestMipsSize(),
++           .mip_max_level = texture_key.mip_max_level,
++           .packed_mips = texture_key.packed_mips != 0},
 +          GetSharedMemory().GetMemory());
 +    }
 +  }
    if (base_outdated) {
      PendingSharedMemoryRange pending_range;
      pending_range.start = texture_key.base_page << 12;
-@@ -630,7 +653,12 @@ u32 TextureCache::GetIntegerScaleBits(xenos::TextureFormat guest_format, u32 num
+@@ -630,7 +657,12 @@ u32 TextureCache::GetIntegerScaleBits(xenos::TextureFormat guest_format, u32 num
  
  TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
    REX_PROFILE_SCOPE("gpu");

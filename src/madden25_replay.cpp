@@ -19,6 +19,7 @@
 #include <rex/ppc/hook.h>
 #include <rex/xam/input.h>
 
+#include "madden25_keys.h"
 #include "madden25_status.h"
 #include "replay_core.h"
 
@@ -140,6 +141,7 @@ u32 GetInputState(u32 user_index, u32 flags, GuestPtrT<rex::xam::X_INPUT_STATE> 
   if (user == 0) {
     EndRead(now, pad);
     PollGameStatus();
+    NoteInput(*input, pad);
   }
   if (out) {
     rex::xam::X_INPUT_STATE* state = out;

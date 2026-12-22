@@ -55,6 +55,7 @@ $arguments = @(
   "--app.user_root=`"$user`"",
   "--app.config_file=`"$(Join-Path $user 'settings.toml')`"",
   "--status.dump=`"$(Join-Path $run 'status')`"",
+  "--freeze.report=`"$(Join-Path $run 'freeze.txt')`"",
   "--perf.counters_csv=`"$(Join-Path $run 'frames.csv')`""
 ) + $replay
 if (Test-Path -LiteralPath (Join-Path $Metadata 'achievements.toml')) { $arguments += "--title.metadata_root=`"$Metadata`"" }

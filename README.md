@@ -43,9 +43,11 @@ smooth edges need a restart, and the menu has a button for it. The menu does not
 
 ## Playing with a keyboard
 
-Turn on **Play with keyboard** in the F1 menu. The keys follow the official PC versions of Madden where this
-game has the same controls. While the option is on, the game shows your keys on the screen where it would show
-the Xbox buttons. The D-pad, a standalone Start button and pressing the left stick still show as Xbox buttons.
+The keyboard works right away, and so does a controller. The game shows your keys on the screen after you press
+a key, and the Xbox buttons after you use the controller. **Play with keyboard** in the F1 menu turns the keyboard
+off. The keys follow the official PC versions of Madden where this game has the same controls. A button that is
+set to two keys keeps its Xbox picture. So do the D-pad arrows, and maybe some buttons in parts of the game that
+nobody has checked yet.
 
 | Key | Xbox button | | Key | Xbox button |
 |---|---|---|---|---|
@@ -82,6 +84,10 @@ the same saved achievements.
 **The field is missing, or players are black.** Close the game completely and start it again from the
 launcher. If it comes back, open an issue with your graphics card, your resolution and the log from the
 newest folder in `reports\`.
+
+**The game froze.** Wait 30 seconds before you close it. After 10 seconds without a new picture, the game writes
+`freeze.txt` in the newest folder in `reports\`, with what each part of the program was doing. Send that file and
+`madden25_001.log` with your report. They can contain folder names from your PC.
 
 **Windows says that `clang.exe` is for another machine type.** That is the LLVM version for ARM PCs.
 Uninstall it and use

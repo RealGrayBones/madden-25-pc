@@ -93,11 +93,11 @@ Both now have one in the title bar. Tested on Linux by clicking it with the pad 
 Files: `src/ui/overlay/settings_overlay.cpp`, `achievement_overlay.cpp`.
 
 ## 8. A program can see and change textures before they are used
-`IGraphicsSystem::SetTextureLoadListener` sets an object that is called before the base level of a changed 2D
-texture is read from guest memory, and once at the start of each frame. `src/madden25_keys.cpp` uses it to find
+`IGraphicsSystem::SetTextureLoadListener` sets an object that is called before a changed 2D texture is read from guest memory, and once at the start of each frame. `src/madden25_keys.cpp` uses it to find
 the pictures of the Xbox buttons and to put the player's keyboard keys in their place. Nothing changes while no
-listener is set. Tested on Linux with 1,057 textures recorded from the game: it changed the 13 button pictures
-and no others, and turning the option off gave the original bytes back. In the game's menus it found 7 of the 13
-(run-20261222-001030). Not yet checked during a match.
+listener is set. Tested on Linux with three recordings of the
+game, 2,091 textures: it changed 18 single button pictures and the sheet with all buttons of a match, and no
+others. Turning the option off gave the original bytes back. The single pictures were found in the game
+(run-20261222-005653), and the keys of the sheet showed over the receivers before the snap.
 Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 `src/gpu/xenos/pipeline/texture/cache.cpp`, `src/gpu/xenos/shared_memory.h`.
