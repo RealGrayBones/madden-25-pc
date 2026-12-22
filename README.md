@@ -3,8 +3,6 @@
 A project that recompiles the Xbox 360 version of Madden NFL 25 into a native Windows program,
 using the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) v0.15.0.
 
-**Status: early.** The menus work and games are playable, tested at 720p and 1440p. Expect bugs.
-
 ## You need your own copy of the game
 
 This repository contains no game files and no code generated from the game. You must supply an ISO
