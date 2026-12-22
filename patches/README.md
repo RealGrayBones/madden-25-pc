@@ -86,3 +86,8 @@ This needs `readback_resolve` on. Tests: `scaled_resolve_layout_test.cpp`.
   change. With it, 25 menus opened and closed. A new test fails without the change, and all 41 input
   tests pass with it. In the game, the user closed the menu without a freeze (run-20261221-211841).
 - **Files:** `src/hid/input_system.cpp`, `tests/unit/hid/input_system_test.cpp`, `input_harness.h`
+
+## 7. Close button on the settings and achievements windows
+The windows that F4 and F7 open had no close button, and a player could not find out how to close them.
+Both now have one in the title bar. Tested on Linux by clicking it with the pad being read.
+Files: `src/ui/overlay/settings_overlay.cpp`, `achievement_overlay.cpp`.

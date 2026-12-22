@@ -23,6 +23,9 @@ The launcher sets the resolution (720p, 1080p, 1440p or 4K) and the display mode
 shortcut. The engine draws at whole multiples of 720p, so 1080p is drawn at 1440p and shrunk. With
 **Background** you can use your own picture. It stays on your PC. When the project files change, it builds again.
 
+**Check for updates** gets the newest release from GitHub. Your ISO, saves, settings and the engine stay, and
+the replaced files are kept in `backup\`. The launcher also looks for a new release when it opens.
+
 Building needs Windows 10 or 11 (64-bit), Git, Visual Studio or its Build Tools with "Desktop
 development with C++", and LLVM 22 or newer. For LLVM, use
 [this installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe).
@@ -52,6 +55,19 @@ the list in the game. Their names and icons are read from your ISO into `metadat
 
 `recomplauncher.json` describes the project for [RecompLauncher](https://recomplauncher.com), which reads
 the same saved achievements.
+
+## FAQ
+
+**The field is missing, or players are black.** Close the game completely and start it again from the
+launcher. If it comes back, open an issue with your graphics card, your resolution and the log from the
+newest folder in `reports\`.
+
+**Windows says that `clang.exe` is for another machine type.** That is the LLVM version for ARM PCs.
+Uninstall it and use
+[this installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe).
+
+**How do I close the green settings window?** Press **F4**. It lists every setting of the engine, and a
+wrong one can break the picture. Use **F1** for the normal options.
 
 ## Scripts
 

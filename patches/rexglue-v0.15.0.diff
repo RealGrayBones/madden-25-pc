@@ -730,6 +730,63 @@ index 7619cf3..ebc5568 100644
    state.NotifyPointerListener();
  }
  
+diff --git a/src/ui/overlay/achievement_overlay.cpp b/src/ui/overlay/achievement_overlay.cpp
+index e1ba6d7..ada66e7 100644
+--- a/src/ui/overlay/achievement_overlay.cpp
++++ b/src/ui/overlay/achievement_overlay.cpp
+@@ -31,14 +31,15 @@ bool AchievementsOverlayDialog::Draw(ImGuiIO& io) {
+   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                       ImVec2(style.item_spacing.x, style.item_spacing.y));
+ 
+-  if (ImGui::Begin("Achievements##overlay", nullptr, ImGuiWindowFlags_NoCollapse)) {
++  bool open = true;
++  if (ImGui::Begin("Achievements##overlay", &open, ImGuiWindowFlags_NoCollapse)) {
+     IAchievementRegistry* source = context_.achievements;
+     if (!source) {
+       icon_cache_.reset();
+       ImGui::TextUnformatted("No title is running.");
+       ImGui::End();
+       ImGui::PopStyleVar(2);
+-      return true;
++      return open;
+     }
+     if (!icon_cache_) {
+       icon_cache_.emplace(source);
+@@ -137,7 +138,7 @@ bool AchievementsOverlayDialog::Draw(ImGuiIO& io) {
+   ImGui::End();
+ 
+   ImGui::PopStyleVar(2);
+-  return true;
++  return open;
+ }
+ 
+ }  // namespace rex::ui
+diff --git a/src/ui/overlay/settings_overlay.cpp b/src/ui/overlay/settings_overlay.cpp
+index b4bfa65..f17578b 100644
+--- a/src/ui/overlay/settings_overlay.cpp
++++ b/src/ui/overlay/settings_overlay.cpp
+@@ -242,9 +242,10 @@ bool SettingsOverlayDialog::Draw(ImGuiIO& io) {
+   ImGui::SetNextWindowSize(ImVec2(620, 480), ImGuiCond_FirstUseEver);
+   const Metrics& metrics = ui_.GetStyle().metrics;
+   ImGui::SetNextWindowBgAlpha(metrics.window_alpha.panel);
+-  if (!ImGui::Begin("Settings##rex", nullptr, ImGuiWindowFlags_NoCollapse)) {
++  bool open = true;
++  if (!ImGui::Begin("Settings##rex", &open, ImGuiWindowFlags_NoCollapse)) {
+     ImGui::End();
+-    return true;
++    return open;
+   }
+ 
+   ImGui::SetNextItemWidth(-1.0f);
+@@ -571,7 +572,7 @@ bool SettingsOverlayDialog::Draw(ImGuiIO& io) {
+   }
+ 
+   ImGui::End();
+-  return true;
++  return open;
+ }
+ 
+ }  // namespace rex::ui
 diff --git a/src/xenos/texture_layout.cpp b/src/xenos/texture_layout.cpp
 index 5c8a43c..3c013e6 100644
 --- a/src/xenos/texture_layout.cpp

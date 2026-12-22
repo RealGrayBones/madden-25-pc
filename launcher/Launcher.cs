@@ -13,7 +13,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Madden 25 launcher")]
 [assembly: AssemblyProduct("Madden 25 PC port (unofficial)")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
 
 namespace Madden25
 {
@@ -23,15 +23,8 @@ namespace Madden25
         static void Main(string[] args)
         {
             string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
-            if (Array.IndexOf(args, "/built") < 0 && IsOutdated(self))
-            {
-                ProcessStartInfo info = new ProcessStartInfo("cmd.exe", "/c \"\"" + Project.At("Setup.cmd") + "\" rebuild\"");
-                info.UseShellExecute = false;
-                info.CreateNoWindow = true;
-                info.WorkingDirectory = Project.Root;
-                Process.Start(info);
-                return;
-            }
+            if (Array.IndexOf(args, "/built") >= 0) RememberSources(self);
+            else if (IsOutdated(self)) { Rebuild(); return; }
             bool first;
             using (Mutex single = new Mutex(true, "Madden25Launcher", out first))
             {
@@ -43,13 +36,40 @@ namespace Madden25
             }
         }
 
-        // After a project update the sources are newer than this program.
+        // Compiles the launcher again and opens it. This one has to close.
+        public static void Rebuild()
+        {
+            ProcessStartInfo info = new ProcessStartInfo("cmd.exe", "/c \"\"" + Project.At("Setup.cmd") + "\" rebuild\"");
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.WorkingDirectory = Project.Root;
+            Process.Start(info);
+        }
+
+        static string SourceStamp { get { return Project.At("out", "launcher-from.txt"); } }
+
+        // Files from a zip keep their old dates, so the dates alone cannot show an update.
+        static void RememberSources(string self)
+        {
+            try
+            {
+                // An older program means that the new sources did not compile.
+                if (File.GetLastWriteTimeUtc(self) < DateTime.UtcNow.AddMinutes(-10)) return;
+                Directory.CreateDirectory(Project.At("out"));
+                File.WriteAllText(SourceStamp, Project.HashLauncher());
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        // The sources are not the ones that this program was made from.
         static bool IsOutdated(string self)
         {
             if (!Directory.Exists(Project.At("launcher")) || !File.Exists(Project.At("Setup.cmd"))) return false;
+            if (File.Exists(SourceStamp)) return File.ReadAllText(SourceStamp) != Project.HashLauncher();
             DateTime built = File.GetLastWriteTimeUtc(self);
-            foreach (string name in new string[] { "Core.cs", "Launcher.cs", "app.manifest", "icon.ico", "Lettering.cs" })
-                if (File.GetLastWriteTimeUtc(Project.At("launcher", name)) > built) return true;
+            foreach (string file in Directory.GetFiles(Project.At("launcher")))
+                if (File.GetLastWriteTimeUtc(file) > built) return true;
             return false;
         }
     }
@@ -317,6 +337,10 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         bool upToDate;
         List<Requirement> tools;
         bool checking, known;
+        readonly Sheet news = new Sheet();
+        TextLink updates;
+        Release release;
+        bool showNews, updating, asking;
 
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
@@ -344,6 +368,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             timer.Tick += OnTick;
             timer.Start();
             Recheck();
+            CheckForUpdates(false);
         }
 
         protected override CreateParams CreateParams
@@ -478,6 +503,14 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 Process.Start("explorer.exe", "\"" + Project.Reports + "\"");
             });
 
+            x = AddLink("Check for updates", x, delegate { CheckForUpdates(true); });
+            updates = (TextLink)Controls[Controls.Count - 1];
+
+            news.Dark = true;
+            news.SetBounds(setup.Left, setup.Top, setup.Width, setup.Height);
+            news.Visible = false;
+            Controls.Add(news);
+
             status.Font = Theme.Font(12, FontStyle.Regular);
             status.ForeColor = Theme.Dim;
             status.Across = StringAlignment.Far;
@@ -584,17 +617,25 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
 
         void ShowState()
         {
-            bool busy = job != null;
+            bool busy = job != null || updating;
             bool ready = IsUsable(iso);
             if (tools != null) foreach (Requirement tool in tools) ready = ready && tool.Ok;
             bool first = !File.Exists(Project.GameExe);
-            bool showSetup = !busy && known && !ready;
+            news.Visible = !busy && showNews;
+            bool showSetup = !busy && known && !ready && !showNews;
 
             if (showSetup) FillSetup();
             setup.Visible = showSetup;
             foreach (Choice choice in choices) choice.Enabled = !busy;
-            progress.Visible = busy && job.Kind == JobKind.Update;
+            progress.Visible = updating || job != null && job.Kind == JobKind.Update;
             play.Enabled = !busy && known && ready;
+            updates.Enabled = !busy;
+            if (updating)
+            {
+                play.Text = "UPDATING";
+                status.Text = "Downloading version " + release.Version + "...";
+                return;
+            }
             if (busy)
             {
                 play.Text = job.Kind == JobKind.Update ? "BUILDING" : "PLAYING";
@@ -663,9 +704,98 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             Recheck();
         }
 
+        // Asks GitHub. Without a click it says nothing when there is no news or no connection.
+        void CheckForUpdates(bool clicked)
+        {
+            if (release != null) { showNews = true; ShowState(); return; }
+            if (asking || job != null) return;
+            asking = true;
+            if (clicked) status.Text = "Checking for updates...";
+            InBackground(delegate { return Updater.Find(); }, delegate(object found, Exception error)
+            {
+                asking = false;
+                release = (Release)found;
+                if (release != null)
+                {
+                    updates.Text = "Update to " + release.Version;
+                    FillNews();
+                    showNews = true;
+                    if (job == null) ShowState();
+                }
+                else if (clicked && job == null)
+                    status.Text = error == null ? "You have the newest version, " + Updater.Current + "." : "Could not check for updates. Try again later.";
+            });
+        }
+
+        void InstallUpdate()
+        {
+            if (job != null || updating) return;
+            if (Project.IsGameRunning()) { Problem("Close the game first, then update."); return; }
+            updating = true;
+            ShowState();
+            InBackground(delegate { Updater.Install(release); return null; }, delegate(object nothing, Exception error)
+            {
+                updating = false;
+                if (error == null) { Program.Rebuild(); Close(); return; }
+                ShowState();
+                Problem("The update did not work, so nothing was changed.\n\n" + error.Message);
+            });
+        }
+
+        // Runs work off the window's thread, then done on it.
+        void InBackground(Func<object> work, Action<object, Exception> done)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                object result = null;
+                Exception problem = null;
+                try { result = work(); }
+                catch (Exception e) { problem = e; }
+                try
+                {
+                    while (!IsHandleCreated) Thread.Sleep(20);
+                    BeginInvoke((MethodInvoker)delegate { done(result, problem); });
+                }
+                catch (InvalidOperationException)
+                {
+                    // The window closed first.
+                }
+            });
+        }
+
+        void FillNews()
+        {
+            while (news.Controls.Count > 0) news.Controls[0].Dispose();
+            news.Controls.Add(new SheetTitle("New version"));
+            TextBox notes = new TextBox();
+            notes.Multiline = notes.ReadOnly = true;
+            notes.ScrollBars = ScrollBars.Vertical;
+            notes.BorderStyle = BorderStyle.None;
+            notes.BackColor = Color.FromArgb(10, 13, 20);
+            notes.ForeColor = Theme.Dim;
+            notes.Font = Theme.Font(13, FontStyle.Regular);
+            notes.Text = release.Notes == "" ? "No description." : release.Notes;
+            notes.AccessibleName = "What is new";
+            notes.TabStop = false;
+            notes.SetBounds(Theme.Px(16), Theme.Px(60), Theme.Px(336), Theme.Px(196));
+            news.Controls.Add(notes);
+            FlatButton install = new FlatButton(), later = new FlatButton();
+            install.Text = "Update now";
+            install.Font = later.Font = Theme.Font(13, FontStyle.Bold);
+            install.SetBounds(Theme.Px(16), Theme.Px(272), Theme.Px(116), Theme.Px(34));
+            install.Click += delegate { Guard(InstallUpdate); };
+            later.Text = "Later";
+            later.Back = Color.FromArgb(176, 184, 198);
+            later.BackHover = Theme.Text;
+            later.SetBounds(Theme.Px(142), Theme.Px(272), Theme.Px(76), Theme.Px(34));
+            later.Click += delegate { showNews = false; ShowState(); };
+            news.Controls.Add(install);
+            news.Controls.Add(later);
+        }
+
         void OnPlay()
         {
-            if (job != null || !known) return;
+            if (job != null || updating || !known) return;
             if (Project.IsGameRunning()) { Problem("The game is already running."); return; }
             settings.Save();
             if (upToDate) StartGame(); else job = Job.StartUpdate();
@@ -682,6 +812,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
 
         void OnTick(object sender, EventArgs e)
         {
+            if (updating) progress.Invalidate();
             if (job == null) return;
             try
             {
@@ -749,6 +880,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 Problem("The game is still building. You can close this window when it is done.");
                 return;
             }
+            if (updating && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }
             // Waits out of sight while the game runs, so "Restart now" in the F1 menu can start it again.
             if (job != null && e.CloseReason == CloseReason.UserClosing)
             {

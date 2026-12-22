@@ -55,6 +55,15 @@ namespace Madden25
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
         }
 
+        public static string HashLauncher()
+        {
+            List<string> hashes = new List<string>();
+            foreach (string file in Directory.GetFiles(At("launcher"))) hashes.Add(Path.GetFileName(file).ToLowerInvariant() + " " + Hash(file));
+            hashes.Add(Hash(At("Setup.cmd")));
+            hashes.Sort(StringComparer.Ordinal);
+            return string.Join("\n", hashes.ToArray());
+        }
+
         public static bool IsGameRunning()
         {
             return Process.GetProcessesByName("madden25").Length > 0;
