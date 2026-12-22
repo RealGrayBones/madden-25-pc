@@ -4,6 +4,7 @@
 
 #include "generated/default/madden25_init.h"
 #include "madden25_discord.h"
+#include "madden25_keys.h"
 #include "madden25_menu.h"
 #include "madden25_replay.h"
 #include "madden25_status.h"
@@ -14,6 +15,7 @@ class Madden25App : public rex::app::TitleApp {
 
  protected:
   rex::Result<void> OnConfigure(rex::SettingsRegistry& settings) override {
+    settings_ = &settings;
     if (auto result = TitleApp::OnConfigure(settings); !result) return result;
     if (auto result = madden25::RegisterMenuSettings(settings); !result) return result;
     if (auto result = madden25::RegisterDiscordSettings(settings); !result) return result;
@@ -29,10 +31,12 @@ class Madden25App : public rex::app::TitleApp {
 
   rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime& title) override {
     madden25::DumpStatusTexts(title);
+    if (settings_) madden25::StartKeyIcons(*settings_);
     return TitleApp::OnTitleLaunch(title);
   }
 
   void OnShutdown() override {
+    madden25::StopKeyIcons();
     madden25::StopDiscord();
     TitleApp::OnShutdown();
   }
@@ -41,6 +45,9 @@ class Madden25App : public rex::app::TitleApp {
     TitleApp::OnRegisterModules(modules);
     modules.push_back(madden25::GetReplayModule());
   }
+
+ private:
+  rex::SettingsRegistry* settings_ = nullptr;
 };
 
 REX_TITLE_APP(Madden25App)

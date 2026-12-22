@@ -44,7 +44,8 @@ smooth edges need a restart, and the menu has a button for it. The menu does not
 ## Playing with a keyboard
 
 Turn on **Play with keyboard** in the F1 menu. The keys follow the official PC versions of Madden where this
-game has the same controls. The game still shows Xbox buttons on the screen.
+game has the same controls. While the option is on, the game shows your keys on the screen where it would show
+the Xbox buttons. The D-pad, a standalone Start button and pressing the left stick still show as Xbox buttons.
 
 | Key | Xbox button | | Key | Xbox button |
 |---|---|---|---|---|

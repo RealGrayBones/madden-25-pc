@@ -66,6 +66,9 @@ if ($Trace) {
 # The field, the crowd and the sideline players are black without readback. "auto" is our addition to
 # the SDK: it skips the images that the game renders again every frame. -Set can override it.
 if ($Set -notmatch 'gpu\.xenos\.readback_resolve=') { $arguments += '--gpu.xenos.readback_resolve=auto' }
+# Wait for a new shader. Otherwise the engine leaves out what needs it, and an image that the game draws
+# only once, such as the field, stays black until the next start. This can pause the first game briefly.
+if ($Set -notmatch 'gpu\.xenos\.async_shader_compilation=') { $arguments += '--gpu.xenos.async_shader_compilation=false' }
 # Above 720p, copy back the middle pixel of each group and not its corner. The corner can belong to the
 # pixel beside it, and one wrong pixel ruins compressed images such as the field. No effect at 720p.
 if ($Set -notmatch 'readback_resolve_half_pixel_offset=') { $arguments += '--gpu.xenos.readback_resolve_half_pixel_offset=true' }

@@ -91,3 +91,13 @@ This needs `readback_resolve` on. Tests: `scaled_resolve_layout_test.cpp`.
 The windows that F4 and F7 open had no close button, and a player could not find out how to close them.
 Both now have one in the title bar. Tested on Linux by clicking it with the pad being read.
 Files: `src/ui/overlay/settings_overlay.cpp`, `achievement_overlay.cpp`.
+
+## 8. A program can see and change textures before they are used
+`IGraphicsSystem::SetTextureLoadListener` sets an object that is called before the base level of a changed 2D
+texture is read from guest memory, and once at the start of each frame. `src/madden25_keys.cpp` uses it to find
+the pictures of the Xbox buttons and to put the player's keyboard keys in their place. Nothing changes while no
+listener is set. Tested on Linux with 1,057 textures recorded from the game: it changed the 13 button pictures
+and no others, and turning the option off gave the original bytes back. In the game's menus it found 7 of the 13
+(run-20261222-001030). Not yet checked during a match.
+Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
+`src/gpu/xenos/pipeline/texture/cache.cpp`, `src/gpu/xenos/shared_memory.h`.
