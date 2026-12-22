@@ -30,7 +30,11 @@ the replaced files are kept in `backup\`. The launcher also looks for a new rele
 Building needs Windows 10 or 11 (64-bit), Git, Visual Studio or its Build Tools with "Desktop
 development with C++", and LLVM 22 or newer. For LLVM, use
 [this installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe).
-Files that end in `woa64.exe` are for ARM PCs and do not work. Tested on one PC so far.
+Files that end in `woa64.exe` are for ARM PCs and do not work.
+
+Tested only on Windows PCs with NVIDIA graphics cards so far (RTX 2060, 5060 Ti and 5070 Ti). AMD and Intel
+graphics may work, but nobody has tried them. There is no Linux version. The engine supports Linux, but
+the launcher, the scripts and some of the graphics fixes of this project are made for Windows.
 
 The code patches are made for the USA, Europe version, whose `default.xex` has 38,100,992 bytes. The
 launcher warns about other versions.
