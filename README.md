@@ -24,7 +24,9 @@ shortcut. The engine draws at whole multiples of 720p, so 1080p is drawn at 1440
 **Background** you can use your own picture. It stays on your PC. When the project files change, it builds again.
 
 Building needs Windows 10 or 11 (64-bit), Git, Visual Studio or its Build Tools with "Desktop
-development with C++", and LLVM 22 or newer. Tested on one PC so far.
+development with C++", and LLVM 22 or newer. For LLVM, use
+[this installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe).
+Files that end in `woa64.exe` are for ARM PCs and do not work. Tested on one PC so far.
 
 The code patches are made for the USA, Europe version, whose `default.xex` has 38,100,992 bytes. The
 launcher warns about other versions.

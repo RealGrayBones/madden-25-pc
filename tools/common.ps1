@@ -63,11 +63,14 @@ function Initialize-Toolchain {
   $chosen = $null
   foreach ($dir in $candidates) {
     $clang = Join-Path $dir 'clang.exe'
-    if ((Test-Path $clang) -and ((& $clang --version | Select-Object -First 1) -match 'version (\d+)') -and ([int]$Matches[1] -ge 22)) {
+    if (-not (Test-Path $clang)) { continue }
+    # Fails for the ARM version of LLVM on a normal PC.
+    try { $version = & $clang --version | Select-Object -First 1 } catch { $version = '' }
+    if (($version -match 'version (\d+)') -and ([int]$Matches[1] -ge 22)) {
       $chosen = $dir; break
     }
   }
-  if (-not $chosen) { throw 'Clang 22 or newer was not found. The SDK requires it on Windows.' }
+  if (-not $chosen) { throw 'Clang 22 or newer for x64 was not found. Get the LLVM file that ends in win64.exe, not woa64.exe.' }
   # Visual Studio brings its own CMake and Ninja. Copies already on PATH are the fallback.
   $vsCMake = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake'
   $env:PATH = "$chosen;$vsCMake\CMake\bin;$vsCMake\Ninja;$env:PATH"

@@ -243,6 +243,10 @@ namespace Madden25
     // The tools that building the game needs. The scripts check them again.
     static class Toolchain
     {
+        // The x64 installer itself. The list of releases also has one for ARM PCs with almost the same name.
+        const string LlvmInstaller =
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe";
+
         public static List<Requirement> Check()
         {
             RefreshPath();
@@ -252,11 +256,14 @@ namespace Madden25
             string studio = FindVisualStudio();
             all.Add(Make("Visual Studio C++", studio != null, "Installed", "Get the Build Tools, tick \"Desktop development with C++\"",
                          "https://visualstudio.microsoft.com/visual-cpp-build-tools/"));
-            int clang = Math.Max(ClangVersion(Combine(Environment.GetEnvironmentVariable("ProgramFiles"), "LLVM", "bin", "clang.exe")),
+            string llvm = Combine(Environment.GetEnvironmentVariable("ProgramFiles"), "LLVM", "bin", "clang.exe");
+            bool arm = File.Exists(llvm) && !IsForThisPc(llvm);
+            int clang = Math.Max(arm ? 0 : ClangVersion(llvm),
                                  studio == null ? 0 : ClangVersion(Combine(studio, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe")));
             all.Add(Make("LLVM 22 or newer", clang >= 22, "Version " + clang,
-                         clang > 0 ? "Version " + clang + " is too old" : "Get the file that ends in win64.exe",
-                         "https://github.com/llvm/llvm-project/releases"));
+                         arm ? "This one is for ARM PCs. Uninstall it, then press Get"
+                         : clang > 0 ? "Version " + clang + " is too old" : "Press Get to download the installer",
+                         LlvmInstaller));
             return all;
         }
 
@@ -316,6 +323,24 @@ namespace Madden25
                                     "Microsoft Visual Studio", "Installer", "vswhere.exe");
             string found = Run(finder, "-latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath");
             return Directory.Exists(found) ? found : null;
+        }
+
+        // Running a program for another processor makes Windows show an error window, so look first. The
+        // build needs the x64 one.
+        static bool IsForThisPc(string path)
+        {
+            try
+            {
+                using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (BinaryReader reader = new BinaryReader(file))
+                {
+                    file.Position = 60;
+                    file.Position = reader.ReadInt32() + 4;
+                    return reader.ReadUInt16() == 0x8664;
+                }
+            }
+            catch (IOException) { return false; }
+            catch (ArgumentException) { return false; }
         }
 
         static int ClangVersion(string path)
