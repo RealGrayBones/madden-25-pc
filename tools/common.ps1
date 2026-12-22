@@ -8,12 +8,24 @@ $Python = Join-Path $Root 'toolchain\python\python.exe'
 $SdkCommit = '0a5135fadf3befbf7782a7417cef68c730c5b443'
 New-Item -ItemType Directory -Force -Path $Reports | Out-Null
 
+# The ISO that the user chose in the launcher, or else the only one in the project folder.
+function Get-IsoPath {
+  $settings = Join-Path $Root 'launcher.json'
+  if (Test-Path -LiteralPath $settings) {
+    try { $chosen = [string]([IO.File]::ReadAllText($settings) | ConvertFrom-Json).iso } catch { $chosen = '' }
+    if ($chosen -and (Test-Path -LiteralPath $chosen)) { return $chosen }
+  }
+  $isos = @(Get-ChildItem -LiteralPath $Root -Filter *.iso -File)
+  if ($isos.Count -ne 1) { throw "Choose your ISO in the launcher, or put only that one in $Root. Found $($isos.Count)." }
+  return $isos[0].FullName
+}
+
 # The files that a build is made from. After a build, step 3 saves this value in $BuiltFrom, so the
 # launcher can tell when they changed.
 $BuiltFrom = Join-Path $Root 'out\built-from.txt'
 function Get-SourceHash {
   $files = @(Get-ChildItem -LiteralPath (Join-Path $Root 'src') -File | Sort-Object Name | ForEach-Object { $_.FullName })
-  foreach ($name in 'patches\rexglue-v0.15.0.diff', 'CMakeLists.txt', 'CMakePresets.json', 'madden25_manifest.toml') {
+  foreach ($name in 'patches\rexglue-v0.15.0.diff', 'CMakeLists.txt', 'CMakePresets.json', 'madden25_manifest.in') {
     $files += Join-Path $Root $name
   }
   $hashes = foreach ($file in $files) { (Get-FileHash -LiteralPath $file).Hash }

@@ -4,6 +4,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 Initialize-Toolchain
 $source = Get-SourceHash
+
+# Written only when it changes, because codegen runs again for a changed manifest.
+$manifest = Join-Path $Root 'madden25_manifest.toml'
+$text = [IO.File]::ReadAllText((Join-Path $Root 'madden25_manifest.in')).Replace('@ISO@', (Get-IsoPath).Replace('\', '/'))
+if (-not (Test-Path -LiteralPath $manifest) -or ([IO.File]::ReadAllText($manifest) -cne $text)) {
+  [IO.File]::WriteAllText($manifest, $text)
+}
 $env:CMAKE_PREFIX_PATH = $SdkInstall
 
 Push-Location $Root

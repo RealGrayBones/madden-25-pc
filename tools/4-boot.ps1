@@ -14,8 +14,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 $exe = Join-Path $Root "out\build\win-amd64\$Config\madden25.exe"
 if (-not (Test-Path $exe)) { throw "Not built yet: $exe" }
-$isos = @(Get-ChildItem -LiteralPath $Root -Filter *.iso -File)
-if ($isos.Count -ne 1) { throw "Expected one ISO in $Root, found $($isos.Count)." }
+$iso = Get-IsoPath
 
 $user = Join-Path $Root 'user'
 $recordings = Join-Path $Root 'recordings'
@@ -46,7 +45,7 @@ if ($Play) {
   )
 }
 $arguments = @(
-  "--title.game_root=`"$($isos[0].FullName)`"",
+  "--title.game_root=`"$iso`"",
   "--app.log_root=`"$run`"",
   "--app.user_root=`"$user`"",
   "--perf.counters_csv=`"$(Join-Path $run 'frames.csv')`""

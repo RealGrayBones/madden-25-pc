@@ -20,6 +20,10 @@ CMakeUserPresets.json
 *.replay
 /recordings/
 /launcher.json
+/madden25_manifest.toml
 
 # Local working notes
 /NOTES.md
+
+# The launcher picture that the player chose
+/background.image
