@@ -4,6 +4,7 @@
 
 #include "generated/default/madden25_init.h"
 #include "madden25_discord.h"
+#include "madden25_fps.h"
 #include "madden25_freeze.h"
 #include "madden25_keys.h"
 #include "madden25_menu.h"
@@ -22,6 +23,7 @@ class Madden25App : public rex::app::TitleApp {
     if (auto result = madden25::RegisterDiscordSettings(settings); !result) return result;
     if (auto result = madden25::RegisterStatusSettings(settings); !result) return result;
     if (auto result = madden25::RegisterFreezeSettings(settings); !result) return result;
+    if (auto result = madden25::RegisterFpsSettings(settings); !result) return result;
     return madden25::RegisterReplaySettings(settings);
   }
 

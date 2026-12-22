@@ -13,7 +13,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Madden 25 launcher")]
 [assembly: AssemblyProduct("Madden 25 PC port (unofficial)")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
 
 namespace Madden25
 {
@@ -128,7 +128,14 @@ namespace Madden25
         }
 
         public static readonly Color SheetColor = Color.FromArgb(232, 9, 13, 24);
-        public static void Dark(Graphics g, Rectangle area) { using (SolidBrush brush = new SolidBrush(SheetColor)) g.FillRectangle(brush, area); }
+        public static void Dark(Graphics g, Rectangle area)
+        {
+            // With smooth edges, Windows covers the first row and column of pixels only by half.
+            SmoothingMode before = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.None;
+            using (SolidBrush brush = new SolidBrush(SheetColor)) g.FillRectangle(brush, area);
+            g.SmoothingMode = before;
+        }
 
         public static void Fill(Graphics g, Rectangle bounds, Color back, float radius)
         {
@@ -363,7 +370,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         readonly Sheet setup = new Sheet();
         readonly MenuItem play = new MenuItem(), files = new MenuItem(), options = new MenuItem(), updates = new MenuItem(), quit = new MenuItem();
         readonly Sheet settingsPage = new Sheet(), card = new Sheet();
-        readonly Caption headline = new Caption();
+        readonly Caption headline = new Caption(), more = new Caption();
         readonly Pad pad = new Pad();
         Page page = Page.Home;
         bool guided;
@@ -440,24 +447,23 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             return caption;
         }
 
-        // Adds a link and returns where the next one starts.
         // Adds a setting with its choices side by side.
         void AddChoices(string title, int y, string[] names, Action<int> chosen, int selected)
         {
-            settingsPage.Controls.Add(OnSheet(title, 20, y, 130, 38, Theme.Text));
+            settingsPage.Controls.Add(OnSheet(title, 20, y, 130, 32, Theme.Text));
             Sheet group = new Sheet();
             group.AccessibleName = title;
             group.OnSheet = true;
-            group.SetBounds(Theme.Px(152), Theme.Px(y), Theme.Px(names.Length * 98 - 6), Theme.Px(38));
+            group.SetBounds(Theme.Px(152), Theme.Px(y), Theme.Px(names.Length * 98 - 6), Theme.Px(32));
             for (int i = 0; i < names.Length; i++)
             {
                 int index = i;
                 Choice choice = new Choice();
                 choice.Text = names[i];
                 choice.Font = Theme.Font(13, FontStyle.Bold);
-                choice.SetBounds(Theme.Px(i * 98), 0, Theme.Px(92), Theme.Px(38));
+                choice.SetBounds(Theme.Px(i * 98), 0, Theme.Px(92), Theme.Px(32));
                 choice.Checked = i == selected;
-                choice.CheckedChanged += delegate { if (choice.Checked) chosen(index); };
+                choice.CheckedChanged += delegate { if (choice.Checked && !loading) chosen(index); };
                 group.Controls.Add(choice);
                 choices.Add(choice);
             }
@@ -503,19 +509,47 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         {
             if (loading) return;
             Guard(settings.Save);
+            ShowChoices();
             if (known) ShowState();
+        }
+
+        static readonly string[] Channels = { "Normal", "Beta" };
+
+        void ChooseChannel(int channel)
+        {
+            settings.Beta = channel == 1;
+            // What was found can be a test version that is not wanted any more.
+            release = null;
+            updates.Text = "Check for updates";
+            updates.Invalidate();
+            Chosen();
+            CheckForUpdates(false);
         }
 
         // Shows what the player chose in the F1 menu.
         void Reload()
         {
             settings = Settings.Load();
+            ShowChoices();
+        }
+
+        void ShowChoices()
+        {
+            // The engine draws at whole multiples of 720p, so 1080p saves nothing.
+            bool same = settings.Resolution == "1080p";
+            more.Text = same ? "1080p is drawn at 1440p, so it runs at the same speed. For more speed, pick 720p."
+                             : "Press F1 in the game for more: smooth edges, texture detail, controller, sound and Discord.";
+            more.ForeColor = same ? Theme.Accent : Theme.Dim;
+            string[] chosen =
+            {
+                Settings.Presets[settings.Preset], settings.Resolution, DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))],
+                settings.FrameRate, Channels[settings.Beta ? 1 : 0]
+            };
             loading = true;
             try
             {
                 foreach (Choice choice in choices)
-                    if (choice.Text == settings.Resolution || choice.Text == DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))])
-                        choice.Checked = true;
+                    if (Array.IndexOf(chosen, choice.Text) >= 0) choice.Checked = true;
             }
             finally { loading = false; }
         }
@@ -540,23 +574,34 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 Controls.Add(sheet);
             }
             settingsPage.Controls.Add(new SheetTitle("Settings"));
-            AddChoices("Resolution", 66, Settings.Resolutions,
+            AddChoices("Preset", 52, Settings.Presets, delegate(int i) { settings.Preset = i; if (i < 3) Chosen(); }, settings.Preset);
+            AddChoices("Resolution", 89, Settings.Resolutions,
                        delegate(int i) { settings.Resolution = Settings.Resolutions[i]; Chosen(); }, Array.IndexOf(Settings.Resolutions, settings.Resolution));
-            AddChoices("Display", 118, DisplayNames,
+            AddChoices("Display", 126, DisplayNames,
                        delegate(int i) { settings.Display = Displays[i]; Chosen(); }, Math.Max(0, Array.IndexOf(Displays, settings.Display)));
-            settingsPage.Controls.Add(OnSheet("Background", 20, 172, 130, 34, Theme.Text));
-            AddButton(settingsPage, "Choose picture", 152, 172, 130, ChooseBackground);
-            AddButton(settingsPage, "Use the stadium", 290, 172, 136, delegate
+            AddChoices("Frame rate", 163, Settings.FrameRates,
+                       delegate(int i) { settings.FrameRate = Settings.FrameRates[i]; Chosen(); }, Array.IndexOf(Settings.FrameRates, settings.FrameRate));
+            Caption experimental = OnSheet("4K, 90 FPS and 120 FPS are experimental. Expect bugs.", 152, 196, 390, 20, Theme.Accent);
+            experimental.Font = Theme.Font(12, FontStyle.Regular);
+            settingsPage.Controls.Add(experimental);
+            AddChoices("Updates", 220, Channels, ChooseChannel, settings.Beta ? 1 : 0);
+            Caption early = OnSheet("Beta gets test versions early.", 356, 220, 196, 32, Theme.Dim);
+            early.Font = Theme.Font(12, FontStyle.Regular);
+            settingsPage.Controls.Add(early);
+            settingsPage.Controls.Add(OnSheet("Launcher", 20, 260, 130, 34, Theme.Text));
+            AddButton(settingsPage, "Choose picture", 152, 260, 124, ChooseBackground);
+            AddButton(settingsPage, "Use the stadium", 282, 260, 128, delegate
             {
                 // Kept as a copy, so a picture never gets lost.
                 if (File.Exists(Art.BackgroundFile)) { File.Copy(Art.BackgroundFile, Art.BackgroundFile + ".old", true); File.Delete(Art.BackgroundFile); }
                 Redraw();
             });
-            settingsPage.Controls.Add(OnSheet("Desktop", 20, 224, 130, 34, Theme.Text));
-            AddButton(settingsPage, "Make a shortcut", 152, 224, 130, delegate { Shortcut.Create(self); status.Text = "The shortcut is on your desktop."; });
-            Caption more = OnSheet("Press F1 in the game for more: smooth edges, texture detail, controller, sound and Discord.", 20, 284, 522, 40, Theme.Dim);
+            AddButton(settingsPage, "Make a shortcut", 416, 260, 126, delegate { Shortcut.Create(self); status.Text = "The shortcut is on your desktop."; });
+            more.OnSheet = true;
+            more.SetBounds(Theme.Px(20), Theme.Px(304), Theme.Px(522), Theme.Px(28));
             more.Font = Theme.Font(12, FontStyle.Regular);
             settingsPage.Controls.Add(more);
+            ShowChoices();
 
             card.Dark = true;
             card.SetBounds(Theme.Px(672), Theme.Px(534), Theme.Px(320), Theme.Px(62));
@@ -803,7 +848,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             }
             if (settings.Resolution == "1080p" && settings.Display == "borderless" && Screen.FromControl(this).Bounds.Height > 1080)
                 Say("Ready to play", "PLAY", "Borderless uses your monitor's size. Pick Fullscreen or Window for 1080p.");
-            else Say("Ready to play", "PLAY", iso == IsoState.OtherVersion ? "This is a different version of the game." : settings.Resolution + ", " + DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))].ToLowerInvariant());
+            else Say("Ready to play", "PLAY", iso == IsoState.OtherVersion ? "This is a different version of the game." : settings.Resolution + ", " + settings.FrameRate + " FPS, " + DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))].ToLowerInvariant());
         }
 
         void Say(string head, string button, string text)
@@ -846,7 +891,31 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 Directory.CreateDirectory(Project.Reports);
                 Process.Start("explorer.exe", "\"" + Project.Reports + "\"");
             });
+            AddButton(setup, "Report a problem", 250, 296, 136, MakeReport);
             if (hadFocus && page == Page.Files) files.Focus();
+        }
+
+        bool reporting;
+
+        void MakeReport()
+        {
+            if (reporting) return;
+            reporting = true;
+            status.Text = "Making the report...";
+            string more = "Monitor: " + Screen.FromControl(this).Bounds.Width + "x" + Screen.FromControl(this).Bounds.Height + "\r\n" +
+                          "Disc image: " + iso + "\r\nGame built: " + (upToDate ? "yes, up to date" : File.Exists(Project.GameExe) ? "yes, an older one" : "no") + "\r\n";
+            Settings now = settings;
+            InBackground(delegate { return Report.Make(now, more); }, delegate(object path, Exception error)
+            {
+                reporting = false;
+                ShowState();
+                if (error != null) { Problem("The report could not be made.\n\n" + error.Message); return; }
+                Guard(delegate { Process.Start("explorer.exe", "/select,\"" + path + "\""); });
+                if (MessageBox.Show(this, "The report is ready:\n" + Path.GetFileName((string)path) + "\n\nIt has logs, your settings and your PC's hardware. " +
+                                    "It has no game files or saves, and nothing was sent.\n\nOpen GitHub now? Say what happened and drag the zip into the text. " +
+                                    "Everyone can read it there.", "Madden 25", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    Guard(delegate { Process.Start(Report.IssuePage); });
+            });
         }
 
         void ChooseIso()
@@ -875,20 +944,32 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             if (asking || job != null) return;
             asking = true;
             if (clicked) status.Text = "Checking for updates...";
-            InBackground(delegate { return Updater.Find(); }, delegate(object found, Exception error)
+            bool beta = settings.Beta;
+            InBackground(delegate { return Updater.Find(beta); }, delegate(object found, Exception error)
             {
                 asking = false;
+                if (beta != settings.Beta) { CheckForUpdates(clicked); return; }
                 release = (Release)found;
                 if (release != null)
                 {
                     updates.Text = "New version";
-                    FillNews();
+                    FillNews("New version", release.Notes, true);
                     if (page == Page.Home || clicked) page = Page.News;
                     ShowState();
                     if (page == Page.News && Form.ActiveForm == this) news.Controls[2].Focus();
                 }
                 else if (clicked && job == null)
+                {
+                    ShowInstalledNews();
                     status.Text = error == null ? "You have the newest version, " + Updater.CurrentText + "." : "Could not check for updates. Try again later.";
+                }
+                else if (page == Page.Home && job == null && settings.Seen != Updater.CurrentText)
+                {
+                    // Once after an update.
+                    ShowInstalledNews();
+                    settings.Seen = Updater.CurrentText;
+                    Guard(settings.Save);
+                }
             });
         }
 
@@ -928,10 +1009,20 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             });
         }
 
-        void FillNews()
+        void ShowInstalledNews()
+        {
+            string notes = Updater.InstalledNotes();
+            if (notes == "") return;
+            FillNews("What's new in " + Updater.CurrentText, notes, false);
+            page = Page.News;
+            ShowState();
+            if (Form.ActiveForm == this) news.Controls[2].Focus();
+        }
+
+        void FillNews(string title, string text, bool canUpdate)
         {
             while (news.Controls.Count > 0) news.Controls[0].Dispose();
-            news.Controls.Add(new SheetTitle("New version"));
+            news.Controls.Add(new SheetTitle(title));
             TextBox notes = new TextBox();
             notes.Multiline = notes.ReadOnly = true;
             notes.ScrollBars = ScrollBars.Vertical;
@@ -939,15 +1030,16 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             notes.BackColor = Color.FromArgb(10, 13, 20);
             notes.ForeColor = Theme.Dim;
             notes.Font = Theme.Font(13, FontStyle.Regular);
-            notes.Text = release.Notes == "" ? "No description." : release.Notes;
+            notes.Text = text == "" ? "No description." : text;
             notes.AccessibleName = "What is new";
             notes.TabStop = false;
             notes.SetBounds(Theme.Px(20), Theme.Px(56), Theme.Px(526), Theme.Px(226));
             news.Controls.Add(notes);
-            FlatButton install = AddButton(news, "Update to " + release.Version, 20, 296, 140, InstallUpdate);
+            if (!canUpdate) { AddButton(news, "OK", 20, 296, 80, delegate { Press(Keys.Escape); }); return; }
+            FlatButton install = AddButton(news, "Update to " + release.Version, 20, 296, 190, InstallUpdate);
             install.Back = Theme.Accent;
             install.BackHover = Theme.AccentHover;
-            AddButton(news, "Later", 168, 296, 80, delegate { Press(Keys.Escape); });
+            AddButton(news, "Later", 218, 296, 80, delegate { Press(Keys.Escape); });
         }
 
         void OnPlay()

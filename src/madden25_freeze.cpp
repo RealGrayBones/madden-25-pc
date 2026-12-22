@@ -21,6 +21,7 @@ class FreezeSettings final : public rex::SettingOwner {
  public:
   FreezeSettings() : SettingOwner("freeze") {}
   REX_SETTING(std::filesystem::path, report, "", "Write a report here when the game stops drawing", rex::kInitOnly);
+  REX_SETTING(std::filesystem::path, profile, "", "Write here where the program spends its time", rex::kInitOnly);
 };
 
 FreezeSettings& Settings() {
@@ -32,6 +33,7 @@ std::mutex g_mutex;
 std::condition_variable g_wake;
 bool g_stop = false;
 std::thread g_thread;
+std::thread g_profile_thread;
 
 #ifdef _WIN32
 void WriteReport(const std::filesystem::path& path, uint64_t frames) {
@@ -79,25 +81,65 @@ void Watch(const std::filesystem::path& path) {
   }
 }
 
+#ifdef _WIN32
+// One part of the file for each 15 seconds, so that menus and plays can be told apart. Looks at the
+// threads 40 times a second.
+void Measure(const std::filesystem::path& path) {
+  std::FILE* file = _wfopen(path.c_str(), L"wb");
+  if (!file) return;
+  freeze::StartNames();
+  freeze::Profile profile;
+  std::unique_lock lock(g_mutex);
+  const auto start = steady_clock::now();
+  while (!g_stop) {
+    lock.unlock();
+    profile.Begin();
+    const auto part = steady_clock::now();
+    lock.lock();
+    while (!g_wake.wait_for(lock, std::chrono::milliseconds(25), [] { return g_stop; }) &&
+           steady_clock::now() - part < std::chrono::seconds(15)) {
+      lock.unlock();
+      profile.Sample();
+      lock.lock();
+    }
+    lock.unlock();
+    rex::gpu::IGraphicsSystem* graphics = REX_GRAPHICS();
+    std::fprintf(file, "\n\n%lld seconds after the start, frame %llu",
+                 static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(part - start).count()),
+                 static_cast<unsigned long long>(graphics ? graphics->GetFrameStats().frame_count : 0));
+    profile.Write(file);
+    lock.lock();
+  }
+  std::fclose(file);
+}
+#endif
+
 }  // namespace
 
 rex::Result<void> RegisterFreezeSettings(rex::SettingsRegistry& settings) { return settings.Register(Settings()); }
 
 void StartFreezeReport() {
-  const std::filesystem::path path = Settings().report.Get();
-  if (path.empty() || g_thread.joinable()) return;
+  if (g_thread.joinable() || g_profile_thread.joinable()) return;
   g_stop = false;
-  g_thread = std::thread(Watch, path);
+#ifdef _WIN32
+  // Both use the names of functions, which only one thread may do at a time.
+  if (const std::filesystem::path path = Settings().profile.Get(); !path.empty()) {
+    g_profile_thread = std::thread(Measure, path);
+    return;
+  }
+#endif
+  if (const std::filesystem::path path = Settings().report.Get(); !path.empty()) g_thread = std::thread(Watch, path);
 }
 
 void StopFreezeReport() {
-  if (!g_thread.joinable()) return;
+  if (!g_thread.joinable() && !g_profile_thread.joinable()) return;
   {
     std::lock_guard lock(g_mutex);
     g_stop = true;
   }
   g_wake.notify_all();
-  g_thread.join();
+  if (g_thread.joinable()) g_thread.join();
+  if (g_profile_thread.joinable()) g_profile_thread.join();
 }
 
 }  // namespace madden25

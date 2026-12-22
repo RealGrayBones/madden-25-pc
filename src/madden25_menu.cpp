@@ -55,6 +55,24 @@ constexpr std::array kResolutions = {"720p", "1080p", "1440p", "4K"};
 constexpr std::array kDisplays = {"borderless", "exclusive", "window"};
 constexpr std::array kEdges = {"none", "fxaa", "fxaa_extreme"};
 constexpr std::array kTextures = {"-1", "3", "5"};
+
+// A frame rate needs three settings: how often the game draws, how often it plays a step, and the vertical
+// blanks per second that it waits for. 0 is the game's own choice.
+struct FrameRate {
+  const char* rate;
+  const char* steps;
+  const char* vblanks;
+};
+constexpr std::array<FrameRate, 4> kFrameRates = {{
+    {"30", "0", "0"},
+    {"0", "0", "0"},
+    {"90", "90", "180"},
+    {"120", "120", "240"},
+}};
+
+// As the launcher saves them. Its values for the game are in launcher\Core.cs and must match the ones above.
+constexpr std::array kFrameRateNames = {"30", "60", "90", "120"};
+
 constexpr std::array kDeadzones = {"0", "0.08", "0.15", "0.25"};
 
 std::string Get(std::string_view name) {
@@ -82,6 +100,14 @@ int DeadzoneIndex() {
   return best;
 }
 
+// 60 for a rate that the menu does not have
+int FrameRateIndex() {
+  const double rate = std::strtod(Get("fps.rate").c_str(), nullptr);
+  for (int i = 0; i < static_cast<int>(kFrameRates.size()); ++i)
+    if (std::strtod(kFrameRates[i].rate, nullptr) == rate) return i;
+  return 1;
+}
+
 // Closes itself when the setting goes off.
 class FpsCounter final : public rex::ui::DialogBase {
  public:
@@ -91,7 +117,8 @@ class FpsCounter final : public rex::ui::DialogBase {
     if (!Own().show_fps.Get()) return false;
     rex::gpu::IGraphicsSystem* graphics = REX_GRAPHICS();
     char text[32];
-    std::snprintf(text, sizeof(text), "%.0f FPS", graphics ? graphics->GetFrameStats().fps : 0.0);
+    const double fps = graphics ? graphics->GetFrameStats().fps : 0.0;
+    std::snprintf(text, sizeof(text), "%.0f FPS", fps);
     const float size = std::max(16.0f, io.DisplaySize.y / 45);
     ImDrawList* list = ImGui::GetForegroundDrawList();
     list->AddText(g_bold, size, {size * 0.6f + 1, size * 0.4f + 2}, IM_COL32(0, 0, 0, 200), text);
@@ -168,6 +195,7 @@ class Menu final : public rex::ui::DialogBase {
     const auto edges = g_settings->Find("gpu.xenos.swap_post_effect");
     state.edges = edges ? IndexOf(kEdges, edges_.empty() ? (*edges)->GetText() : edges_, 0) : 0;
     state.textures = IndexOf(kTextures, Get("gpu.anisotropic_override"), 1);
+    state.frame_rate = FrameRateIndex();
     state.show_fps = Own().show_fps.Get();
     state.vibration = GetBool("hid.vibration");
     state.deadzone = DeadzoneIndex();
@@ -212,6 +240,18 @@ class Menu final : public rex::ui::DialogBase {
       Set("gpu.xenos.swap_post_effect", edges_);
     }
     if (now.textures != before.textures) Set("gpu.anisotropic_override", kTextures[now.textures]);
+    if (now.frame_rate != before.frame_rate) {
+      const FrameRate& choice = kFrameRates[now.frame_rate];
+      Set("fps.rate", choice.rate);
+      Set("fps.steps", choice.steps);
+      Set("gpu.vblank_rate", choice.vblanks);
+      // The launcher shows it too, and passes it on at the next start.
+      if (HasLauncher()) {
+        const std::filesystem::path path = Own().launcher_file.Get();
+        file_ = launcher_file::Set(launcher_file::Read(path), "frame_rate", kFrameRateNames[now.frame_rate]);
+        if (!launcher_file::Write(path, file_)) problem_ = "The choice could not be saved.";
+      }
+    }
     if (now.show_fps != before.show_fps) {
       SetBool("madden25.show_fps", now.show_fps != 0);
       UpdateFpsCounter(ui_);

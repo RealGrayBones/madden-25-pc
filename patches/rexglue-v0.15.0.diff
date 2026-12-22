@@ -177,17 +177,66 @@ index a255c1e..1011c80 100644
  
  struct SwapState {
 diff --git a/src/gpu/xenos/d3d12/command_processor.cpp b/src/gpu/xenos/d3d12/command_processor.cpp
-index 73cab1f..9872000 100644
+index 73cab1f..c79bd19 100644
 --- a/src/gpu/xenos/d3d12/command_processor.cpp
 +++ b/src/gpu/xenos/d3d12/command_processor.cpp
-@@ -2726,11 +2726,63 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
+@@ -21,6 +21,7 @@
+ #include <rex/assert.h>
+ #include <rex/platform/perf.h>
+ #include "gpu/xenos/d3d12/command_processor.h"
++#include "gpu/xenos/mip_draw.h"
+ #include "gpu/xenos/physical_memory.h"
+ #include "gpu/xenos/xenos_counters.h"
+ #include "gpu/xenos/d3d12/d3d12_xenos_graphics_driver.h"
+@@ -2154,6 +2155,17 @@ Shader* D3D12CommandProcessor::LoadShader(xenos::ShaderType shader_type,
+   return pipeline_cache_->LoadShader(shader_type, host_address, dword_count);
+ }
+ 
++bool D3D12CommandProcessor::DrawsSmallerLevel() const {
++  if (!texture_cache_->IsDrawResolutionScaled()) {
++    return false;
++  }
++  const xenos::RegisterFile& regs = *register_file_;
++  const xenos::TextureFetch fetch = regs.GetTextureFetch(0);
++  const auto scissor = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_BR>();
++  return HasSizeOfSmallerLevel(fetch, scissor.br_x, scissor.br_y) &&
++         texture_cache_->IsScaledResolveAt(u32{fetch.base_address} << 12);
++}
++
+ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType primitive_type,
+                                       [[maybe_unused]] u32 index_count,
+                                       [[maybe_unused]] IndexBuffer* index_buffer_info,
+@@ -2167,6 +2179,13 @@ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType prim
+     return IssueCopy();
+   }
+ 
++  if (submission_open_ && DrawsSmallerLevel()) {
++    // In one submission, such a draw or its resolve sometimes gives a wrong level when the GPU is
++    // busy (measured on an RTX 5070 Ti, driver 32.0.16.2147). The cause is not known. Barriers for
++    // all resources and setting all state again do not help. A new submission does, without waiting.
++    EndSubmission(false);
++  }
++
+   bool surface_pitch_is_zero = regs.Get<xenos::reg::RB_SURFACE_INFO>().surface_pitch == 0;
+ 
+   auto vertex_shader = static_cast<D3D12Shader*>(GetActiveVertexShader());
+@@ -2726,11 +2745,91 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
  
    bool is_scaled = texture_cache_->IsDrawResolutionScaled();
    u64 resolve_key = BuildReadbackResolveKey(written_address, written_length);
 +  if (GetReadbackResolveMode(GetD3D12Settings().readback_resolve.Get()) ==
-+          ReadbackResolveMode::kAuto &&
-+      !resolve_recurrence_.ShouldRead(resolve_key, frame_current_)) {
-+    return true;
++      ReadbackResolveMode::kAuto) {
++    const auto destination = register_file_->Get<xenos::reg::RB_COPY_DEST_PITCH>();
++    const bool screen_shaped =
++        u32{destination.copy_dest_pitch} * 9 == u32{destination.copy_dest_height} * 16;
++    const bool read = resolve_recurrence_.ShouldRead(resolve_key, frame_current_, screen_shaped);
++    if (!read) {
++      if (is_scaled) {
++        // Shared memory does not have the result, so an unscaled use must not take it as current.
++        shared_memory_->ReloadRange(written_address, written_length);
++      }
++      return true;
++    }
 +  }
    ReadbackBuffer& rb = readback_buffers_[resolve_key];
    rb.last_used_frame = frame_current_;
@@ -242,10 +291,29 @@ index 73cab1f..9872000 100644
    u32 write_index = rb.current_index;
 -  u32 size = AlignReadbackBufferSize(written_length);
 +  u32 size = AlignReadbackBufferSize(copy_length);
++
++  auto write_to_guest = [&](u32 index) {
++    u8* destination = GetPhysicalForWrite(physical_memory_, written_address, written_length);
++    if (!destination) {
++      return;
++    }
++    const u8* source = static_cast<const u8*>(rb.mapped_data[index]);
++    if (!is_scaled) {
++      std::memcpy(destination, source, written_length);
++      return;
++    }
++    const u32 scale_x = texture_cache_->GetDrawResolutionScaleX();
++    const u32 scale_y = texture_cache_->GetDrawResolutionScaleY();
++    const bool center = GetXenosSettings().readback_resolve_half_pixel_offset.Get();
++    DownscaleResolveRegion(destination, source, written_address, written_length, region, pixel_size,
++                           scale_x, scale_y, center ? scale_x / 2 : 0, center ? scale_y / 2 : 0);
++    // Scaling leaves shared memory without the result, so load it from guest memory.
++    shared_memory_->ReloadRange(written_address, written_length);
++  };
  
    if (size > rb.sizes[write_index]) {
      const gpu::d3d12::D3D12Provider& provider = GetD3D12Provider();
-@@ -2764,126 +2816,17 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
+@@ -2764,126 +2863,17 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
    }
  
    if (is_scaled) {
@@ -341,7 +409,8 @@ index 73cab1f..9872000 100644
      PushUAVBarrier(scaled_resolve_buffer);
 -    texture_cache_->TransitionCurrentScaledResolveRange(
 -        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
--    SubmitBarriers();
++    texture_cache_->TransitionCurrentScaledResolveRange(D3D12_RESOURCE_STATE_COPY_SOURCE);
+     SubmitBarriers();
 -
 -    SetExternalPipeline(resolve_downscale_pipeline_.Get());
 -    deferred_command_list_.D3DSetComputeRootSignature(resolve_downscale_root_signature_.Get());
@@ -367,8 +436,7 @@ index 73cab1f..9872000 100644
 -    PushUAVBarrier(resolve_downscale_buffer_.Get());
 -    PushTransitionBarrier(resolve_downscale_buffer_.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
 -                          D3D12_RESOURCE_STATE_COPY_SOURCE);
-+    texture_cache_->TransitionCurrentScaledResolveRange(D3D12_RESOURCE_STATE_COPY_SOURCE);
-     SubmitBarriers();
+-    SubmitBarriers();
 -    deferred_command_list_.D3DCopyBufferRegion(rb.buffers[write_index], 0,
 -                                               resolve_downscale_buffer_.Get(), 0, written_length);
 -    PushTransitionBarrier(resolve_downscale_buffer_.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
@@ -378,7 +446,7 @@ index 73cab1f..9872000 100644
      texture_cache_->TransitionCurrentScaledResolveRange(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
      SubmitBarriers();
    } else {
-@@ -2906,7 +2849,7 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
+@@ -2906,7 +2896,7 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
    }
  
    bool is_cache_miss = false;
@@ -387,34 +455,23 @@ index 73cab1f..9872000 100644
                             !rb.mapped_data[read_index])) {
      is_cache_miss = true;
      read_index = write_index;
-@@ -2916,11 +2859,23 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
+@@ -2916,12 +2906,9 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
    }
  
    bool should_copy = (readback_mode == ReadbackResolveMode::kSome) ? is_cache_miss : true;
 -  if (should_copy && rb.buffers[read_index] && written_length <= rb.sizes[read_index] &&
 +  if (should_copy && rb.buffers[read_index] && copy_length <= rb.sizes[read_index] &&
        rb.mapped_data[read_index]) {
-     u8* destination = GetPhysicalForWrite(physical_memory_, written_address, written_length);
-     if (destination) {
+-    u8* destination = GetPhysicalForWrite(physical_memory_, written_address, written_length);
+-    if (destination) {
 -      std::memcpy(destination, static_cast<u8*>(rb.mapped_data[read_index]), written_length);
-+      const u8* source = static_cast<const u8*>(rb.mapped_data[read_index]);
-+      if (is_scaled) {
-+        const u32 scale_x = texture_cache_->GetDrawResolutionScaleX();
-+        const u32 scale_y = texture_cache_->GetDrawResolutionScaleY();
-+        const bool center = GetXenosSettings().readback_resolve_half_pixel_offset.Get();
-+        DownscaleResolveRegion(destination, source, written_address, written_length, region,
-+                               pixel_size, scale_x, scale_y, center ? scale_x / 2 : 0,
-+                               center ? scale_y / 2 : 0);
-+        // Scaling leaves shared memory without the result, so load it from guest memory.
-+        shared_memory_->ReloadRange(written_address, written_length);
-+      } else {
-+        std::memcpy(destination, source, written_length);
-+      }
-     }
+-    }
++    write_to_guest(read_index);
    }
  
+   rb.current_index = 1 - rb.current_index;
 diff --git a/src/gpu/xenos/d3d12/command_processor.h b/src/gpu/xenos/d3d12/command_processor.h
-index ee5c81c..6e86ef2 100644
+index ee5c81c..eeba290 100644
 --- a/src/gpu/xenos/d3d12/command_processor.h
 +++ b/src/gpu/xenos/d3d12/command_processor.h
 @@ -24,6 +24,8 @@
@@ -426,16 +483,66 @@ index ee5c81c..6e86ef2 100644
  #include "gpu/xenos/d3d12/deferred_command_list.h"
  #include "gpu/xenos/d3d12/d3d12_xenos_graphics_driver.h"
  #include "gpu/xenos/d3d12/pipeline_cache.h"
-@@ -612,6 +614,7 @@ class D3D12CommandProcessor : public CommandProcessor {
+@@ -612,6 +614,11 @@ class D3D12CommandProcessor : public CommandProcessor {
    ID3D12Resource* readback_buffer_ = nullptr;
    u32 readback_buffer_size_ = 0;
    std::unordered_map<u64, ReadbackBuffer> readback_buffers_;
 +  ResolveRecurrence resolve_recurrence_;
++
++  /** Whether the draw makes a smaller level of a resolved texture at a higher draw resolution. */
++  bool DrawsSmallerLevel() const;
++
    std::unordered_map<u64, ReadbackBuffer> memexport_readback_buffers_;
  
    Microsoft::WRL::ComPtr<ID3D12QueryHeap> occlusion_query_heap_;
+diff --git a/src/gpu/xenos/mip_draw.h b/src/gpu/xenos/mip_draw.h
+new file mode 100644
+index 0000000..fe2801a
+--- /dev/null
++++ b/src/gpu/xenos/mip_draw.h
+@@ -0,0 +1,40 @@
++/**
++ * @file        gpu/xenos/mip_draw.h
++ * @brief       Recognizes draws that make the smaller levels of a texture from the texture itself.
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++#pragma once
++
++#include <rex/types.h>
++#include <rex/xenos/fetch.h>
++
++namespace rex::gpu {
++
++/**
++ * Whether a draw that uses a texture has the size of one of its smaller levels. The title then
++ * resolves the result into that level, and the next draw reads it. The draw can cover a part of the
++ * width only.
++ * @param fetch The texture.
++ * @param right Right edge of the window scissor.
++ * @param bottom Bottom edge of the window scissor.
++ */
++inline bool HasSizeOfSmallerLevel(const xenos::TextureFetch& fetch, u32 right, u32 bottom) {
++  if (fetch.dimension != xenos::DataDimension::k2DOrStacked || !fetch.tiled ||
++      fetch.base_address == 0 || fetch.mip_address == 0 || right == 0 || bottom == 0) {
++    return false;
++  }
++  const u32 width = u32{fetch.size_2d.width} + 1;
++  const u32 height = u32{fetch.size_2d.height} + 1;
++  // Not limited to the levels of the fetch constant: it can leave out the one that is being made.
++  for (u32 level = 1; height >> level != 0; ++level) {
++    if (bottom == height >> level) {
++      return right <= width >> level;
++    }
++  }
++  return false;
++}
++
++}  // namespace rex::gpu
 diff --git a/src/gpu/xenos/pipeline/texture/cache.cpp b/src/gpu/xenos/pipeline/texture/cache.cpp
-index 8f92148..a8dfd56 100644
+index 8f92148..0f5723d 100644
 --- a/src/gpu/xenos/pipeline/texture/cache.cpp
 +++ b/src/gpu/xenos/pipeline/texture/cache.cpp
 @@ -16,6 +16,7 @@
@@ -457,7 +564,7 @@ index 8f92148..a8dfd56 100644
  }
  
  void TextureCache::MarkRangeAsResolved(u32 start_unscaled, u32 length_unscaled) {
-@@ -210,6 +215,28 @@ bool TextureCache::PrepareTextureLoad(Texture& texture, PendingTextureLoad& pend
+@@ -210,6 +215,32 @@ bool TextureCache::PrepareTextureLoad(Texture& texture, PendingTextureLoad& pend
    pending_range_count_out = 0;
  
    TextureKey texture_key = texture.GetKey();
@@ -483,10 +590,34 @@ index 8f92148..a8dfd56 100644
 +          GetSharedMemory().GetMemory());
 +    }
 +  }
++  if (texture_key.scaled_resolve) {
++    // It is loaded from scaled memory only.
++    return true;
++  }
    if (base_outdated) {
      PendingSharedMemoryRange pending_range;
      pending_range.start = texture_key.base_page << 12;
-@@ -630,7 +657,12 @@ u32 TextureCache::GetIntegerScaleBits(xenos::TextureFormat guest_format, u32 num
+@@ -520,7 +551,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
+   SharedMemory& shared_memory = GetTextureCache().GetSharedMemory();
+   if (base_outdated_) {
+     REX_ASSERT(GetGuestBaseSize() != 0);
+-    if (shared_memory.IsRangeValid(watch_lock, GetKey().base_page << 12, GetGuestBaseSize())) {
++    if (GetTextureCache().IsRangeCurrent(watch_lock, *this, GetKey().base_page << 12,
++                                         GetGuestBaseSize())) {
+       base_outdated_ = false;
+       base_watch_handle_ =
+           shared_memory.WatchMemoryRange(watch_lock, GetKey().base_page << 12, GetGuestBaseSize(),
+@@ -532,7 +564,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
+   }
+   if (mips_outdated_) {
+     REX_ASSERT(GetGuestMipsSize() != 0);
+-    if (shared_memory.IsRangeValid(watch_lock, GetKey().mip_page << 12, GetGuestMipsSize())) {
++    if (GetTextureCache().IsRangeCurrent(watch_lock, *this, GetKey().mip_page << 12,
++                                         GetGuestMipsSize())) {
+       mips_outdated_ = false;
+       mips_watch_handle_ =
+           shared_memory.WatchMemoryRange(watch_lock, GetKey().mip_page << 12, GetGuestMipsSize(),
+@@ -630,7 +663,12 @@ u32 TextureCache::GetIntegerScaleBits(xenos::TextureFormat guest_format, u32 num
  
  TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
    REX_PROFILE_SCOPE("gpu");
@@ -500,12 +631,70 @@ index 8f92148..a8dfd56 100644
      xenos::GuestTextureLayout scaled_resolve_guest_layout = key.GetGuestLayout();
      if ((scaled_resolve_guest_layout.base.level_data_extent_bytes &&
           IsRangeScaledResolved(key.base_page << 12,
+@@ -897,7 +935,23 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
+   if (!IsDrawResolutionScaled()) {
+     return false;
+   }
++  return IsRangeScaledResolved(GetSharedMemory().AcquireLock(), start_unscaled, length_unscaled);
++}
++
++bool TextureCache::IsRangeCurrent(const ScopeGuard& watch_lock, const Texture& texture, u32 start,
++                                  u32 length) const {
++  const TextureKey key = texture.GetKey();
++  if (!key.scaled_resolve) {
++    return GetSharedMemory().IsRangeValid(watch_lock, start, length);
++  }
++  // A resolve with draw resolution scaling does not write shared memory. The base or the mips are
++  // enough, like in FindOrCreateTexture.
++  return IsRangeScaledResolved(watch_lock, key.base_page << 12, texture.GetGuestBaseSize()) ||
++         IsRangeScaledResolved(watch_lock, key.mip_page << 12, texture.GetGuestMipsSize());
++}
+ 
++bool TextureCache::IsRangeScaledResolved(const ScopeGuard&, u32 start_unscaled,
++                                         u32 length_unscaled) const {
+   start_unscaled = std::min(start_unscaled, SharedMemory::kBufferSize);
+   length_unscaled = std::min(length_unscaled, SharedMemory::kBufferSize - start_unscaled);
+   if (!length_unscaled) {
+@@ -910,7 +964,6 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
+   u32 block_last = page_last >> 5;
+   u32 l2_block_first = block_first >> 6;
+   u32 l2_block_last = block_last >> 6;
+-  auto watch_lock = GetSharedMemory().AcquireLock();
+   for (u32 i = l2_block_first; i <= l2_block_last; ++i) {
+     u64 l2_block = scaled_resolve_pages_l2_[i];
+     if (i == l2_block_first) {
+diff --git a/src/gpu/xenos/pipeline/texture/cache.h b/src/gpu/xenos/pipeline/texture/cache.h
+index 0e68e2d..7108199 100644
+--- a/src/gpu/xenos/pipeline/texture/cache.h
++++ b/src/gpu/xenos/pipeline/texture/cache.h
+@@ -67,6 +67,9 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+   const XenosSettings& GetXenosSettings() const { return settings_; }
+   u32 GetDrawResolutionScaleX() const { return draw_resolution_scale_x_; }
+   u32 GetDrawResolutionScaleY() const { return draw_resolution_scale_y_; }
++  /** Whether the memory at an address holds the result of a resolve in scaled memory. */
++  bool IsScaledResolveAt(u32 address) { return IsRangeScaledResolved(address, 1); }
++
+   bool IsDrawResolutionScaled() const {
+     return draw_resolution_scale_x_ > 1 || draw_resolution_scale_y_ > 1;
+   }
+@@ -492,6 +495,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+    * @param length_unscaled Length in bytes, unscaled.
+    */
+   bool IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled);
++  bool IsRangeScaledResolved(const ScopeGuard& watch_lock, u32 start_unscaled,
++                             u32 length_unscaled) const;
++  /** Whether a range of the texture is current in the memory it is loaded from, scaled or shared. */
++  bool IsRangeCurrent(const ScopeGuard& watch_lock, const Texture& texture, u32 start,
++                      u32 length) const;
+   /**
+    * Global shared memory invalidation callback that unmarks scaled resolved texture data.
+    *
 diff --git a/src/gpu/xenos/resolve_recurrence.h b/src/gpu/xenos/resolve_recurrence.h
 new file mode 100644
-index 0000000..0cdf509
+index 0000000..93d4d1b
 --- /dev/null
 +++ b/src/gpu/xenos/resolve_recurrence.h
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,88 @@
 +/**
 + * @file        gpu/xenos/resolve_recurrence.h
 + * @brief       Tells resolves that a title repeats every frame from ones it makes once.
@@ -526,42 +715,48 @@ index 0000000..0cdf509
 + * Tells the resolves whose result a title may read on the CPU from those that only the GPU uses.
 + *
 + * A range resolved for a few frames can be a texture that the title processes on the CPU, such as
-+ * one it compresses while loading. A range that repeats is a frame buffer or an effect. So is one
-+ * resolved many times in one frame, a scratch image. An effect can stop for a while, for example
-+ * between two scenes, and stays an effect when it comes back.
++ * one it compresses while loading. A title can use the same range for many textures, one per frame.
++ * A range that repeats for longer is a frame buffer or an effect. An effect can stop for a while,
++ * for example between two scenes, and stays an effect when it comes back.
++ *
++ * Images with the shape of the screen are large and are rarely textures, so fewer of them are read,
++ * and one resolved many times in a frame is a scratch image.
 + */
 +class ResolveRecurrence {
 + public:
 +  /** Frames without a resolve after which a range counts as new again. */
 +  static constexpr u64 kMaxGapFrames = 16;
-+  /** Frames of a repeating range that are still read back. */
-+  static constexpr u32 kReadFrames = 8;
++  /** Frames of a repeating range with the shape of the screen that are still read back. */
++  static constexpr u32 kScreenReadFrames = 8;
 +  /** Frames after which a repeating range is an effect. */
 +  static constexpr u32 kEffectFrames = 60;
-+  /** Resolves in one frame after which a range is an effect. */
++  /** Resolves in one frame after which a range with the shape of the screen is an effect. */
 +  static constexpr u32 kEffectResolvesPerFrame = 8;
 +  /** Frames without a resolve after which an effect is forgotten: its memory can have a new use. */
-+  static constexpr u64 kForgetEffectFrames = 3600;
++  static constexpr u64 kForgetEffectFrames = 300;
++  /** The same for a range with the shape of the screen. */
++  static constexpr u64 kForgetScreenEffectFrames = 3600;
 +
 +  /**
 +   * Records a resolve.
 +   *
 +   * @param key The memory range.
 +   * @param frame The current frame, which never decreases.
++   * @param screen_shaped Whether the destination is 16 to 9, such as 1280x720 or 320x180.
 +   * @return True when the result should be read back to guest memory.
 +   */
-+  bool ShouldRead(u64 key, u64 frame) {
++  bool ShouldRead(u64 key, u64 frame, bool screen_shaped) {
 +    if (ranges_.size() >= kMaxRanges && !ranges_.contains(key)) {
 +      std::erase_if(ranges_, [frame](const auto& range) {
 +        return frame - range.second.last_frame >
-+               (range.second.effect ? kForgetEffectFrames : kMaxGapFrames);
++               (range.second.effect ? kForgetScreenEffectFrames : kMaxGapFrames);
 +      });
 +    }
 +    auto [it, inserted] = ranges_.try_emplace(key, Range{frame, 1, 0, false});
 +    Range& range = it->second;
 +    if (!inserted && range.last_frame != frame) {
 +      const u64 gap = frame - range.last_frame;
-+      if (range.effect && gap > kForgetEffectFrames) {
++      if (range.effect && gap > (screen_shaped ? kForgetScreenEffectFrames : kForgetEffectFrames)) {
 +        range.effect = false;
 +      }
 +      range.frames = gap <= kMaxGapFrames ? range.frames + 1 : 1;
@@ -569,10 +764,11 @@ index 0000000..0cdf509
 +      range.last_frame = frame;
 +    }
 +    ++range.resolves_in_frame;
-+    if (range.frames >= kEffectFrames || range.resolves_in_frame >= kEffectResolvesPerFrame) {
++    if (range.frames >= kEffectFrames ||
++        (screen_shaped && range.resolves_in_frame >= kEffectResolvesPerFrame)) {
 +      range.effect = true;
 +    }
-+    return !range.effect && range.frames <= kReadFrames;
++    return !range.effect && (!screen_shaped || range.frames <= kScreenReadFrames);
 +  }
 +
 + private:
@@ -738,10 +934,36 @@ index 0000000..6d1af03
 +
 +}  // namespace rex::gpu
 diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
-index 480c0c6..87affa8 100644
+index 480c0c6..97c5064 100644
 --- a/src/gpu/xenos/shared_memory.cpp
 +++ b/src/gpu/xenos/shared_memory.cpp
-@@ -277,6 +277,27 @@ void SharedMemory::RangeWrittenByGPU(u32 start, u32 length) {
+@@ -50,6 +50,7 @@ void SharedMemory::InitializeCommon() {
+   num_system_page_flags_ = ((kBufferSize >> page_size_log2_) + 63) / 64;
+   system_page_flags_valid_.assign(num_system_page_flags_, 0);
+   system_page_flags_valid_and_gpu_written_.assign(num_system_page_flags_, 0);
++  system_page_flags_scaled_.assign(num_system_page_flags_, 0);
+ 
+   write_listener_ = write_watch_.AddWriteListener(*this);
+   write_listener_registered_ = true;
+@@ -96,6 +97,8 @@ void SharedMemory::ShutdownCommon() {
+   system_page_flags_valid_.shrink_to_fit();
+   system_page_flags_valid_and_gpu_written_.clear();
+   system_page_flags_valid_and_gpu_written_.shrink_to_fit();
++  system_page_flags_scaled_.clear();
++  system_page_flags_scaled_.shrink_to_fit();
+   num_system_page_flags_ = 0;
+ }
+ 
+@@ -107,6 +110,8 @@ void SharedMemory::InvalidateAllPages() {
+   }
+   std::fill(system_page_flags_valid_and_gpu_written_.begin(),
+             system_page_flags_valid_and_gpu_written_.end(), static_cast<u64>(0));
++  std::fill(system_page_flags_scaled_.begin(), system_page_flags_scaled_.end(),
++            static_cast<u64>(0));
+ }
+ 
+ void SharedMemory::SetSystemPageFlagsValidWithGPUDataWritten() {
+@@ -277,6 +282,28 @@ void SharedMemory::RangeWrittenByGPU(u32 start, u32 length) {
    MarkRangeValid(start, length, true);
  }
  
@@ -763,14 +985,40 @@ index 480c0c6..87affa8 100644
 +    }
 +    StoreBits(system_page_flags_valid_[i], system_page_flags_valid_[i] & ~bits);
 +    system_page_flags_valid_and_gpu_written_[i] &= ~bits;
++    system_page_flags_scaled_[i] |= bits;
 +  }
 +}
 +
  bool SharedMemory::IsRangeValid(const ScopeGuard&, u32 start, u32 length) const {
    if (length == 0 || start >= kBufferSize) {
      return true;
+@@ -581,12 +608,14 @@ PhysicalRange SharedMemory::OnPhysicalWrite(PhysicalRange range, bool exact_rang
+ 
+   if (!exact_range && !exact_write_invalidation_) {
+     if (page_first & 63) {
+-      u64 gpu_written_start = system_page_flags_valid_and_gpu_written_[block_first];
++      u64 gpu_written_start = system_page_flags_valid_and_gpu_written_[block_first] |
++                              system_page_flags_scaled_[block_first];
+       gpu_written_start &= (static_cast<u64>(1) << (page_first & 63)) - 1;
+       page_first = (page_first & ~static_cast<u32>(63)) + (64 - rex::lzcnt(gpu_written_start));
+     }
+     if ((page_last & 63) != 63) {
+-      u64 gpu_written_end = system_page_flags_valid_and_gpu_written_[block_last];
++      u64 gpu_written_end = system_page_flags_valid_and_gpu_written_[block_last] |
++                            system_page_flags_scaled_[block_last];
+       gpu_written_end &= ~((static_cast<u64>(1) << ((page_last & 63) + 1)) - 1);
+       page_last = (page_last & ~static_cast<u32>(63)) +
+                   (std::max(rex::tzcnt(gpu_written_end), static_cast<u8>(1)) - 1);
+@@ -608,6 +637,7 @@ PhysicalRange SharedMemory::OnPhysicalWrite(PhysicalRange range, bool exact_rang
+     }
+     StoreBits(system_page_flags_valid_[i], system_page_flags_valid_[i] & ~invalidate_bits);
+     system_page_flags_valid_and_gpu_written_[i] &= ~invalidate_bits;
++    system_page_flags_scaled_[i] &= ~invalidate_bits;
+   }
+ 
+   FireWatchesLocked(page_first, page_last, false);
 diff --git a/src/gpu/xenos/shared_memory.h b/src/gpu/xenos/shared_memory.h
-index dd15309..f167ee0 100644
+index dd15309..729c77a 100644
 --- a/src/gpu/xenos/shared_memory.h
 +++ b/src/gpu/xenos/shared_memory.h
 @@ -38,6 +38,9 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
@@ -806,6 +1054,18 @@ index dd15309..f167ee0 100644
    u32 GetPageSizeLog2() const { return page_size_log2_; }
  
    u32 GetHostGPUMemorySparseGranularityLog2() const {
+@@ -226,6 +234,11 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+    */
+   std::vector<u64> system_page_flags_valid_;
+   std::vector<u64> system_page_flags_valid_and_gpu_written_;
++  /**
++   * Pages that ReloadRange made invalid and the CPU has not written since. Scaled memory can hold
++   * their resolve, so a write beside them must not invalidate them, like GPU written pages.
++   */
++  std::vector<u64> system_page_flags_scaled_;
+   u32 num_system_page_flags_ = 0;
+ 
+   struct GlobalWatch {
 diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
 index 6296a1a..00a0260 100644
 --- a/src/gpu/xenos/xenos_settings.h
@@ -990,13 +1250,14 @@ index 5c8a43c..3c013e6 100644
    }
  
 diff --git a/tests/unit/CMakeLists.txt b/tests/unit/CMakeLists.txt
-index 391f02b..459c043 100644
+index 391f02b..0cdd39d 100644
 --- a/tests/unit/CMakeLists.txt
 +++ b/tests/unit/CMakeLists.txt
-@@ -30,6 +30,8 @@ add_executable(
+@@ -30,6 +30,9 @@ add_executable(
    gpu/graphics_system_test.cpp
    gpu/packet_header_test.cpp
    gpu/texture_info_test.cpp
++  gpu/mip_draw_test.cpp
 +  gpu/resolve_recurrence_test.cpp
 +  gpu/scaled_resolve_layout_test.cpp
    gpu/texture_layout_test.cpp
@@ -1031,12 +1292,71 @@ index 1479d33..8e456eb 100644
  REX_TEST_CASE("A thunk through the count register is split from the leaf after it",
                "[codegen][gapfill]") {
    const auto tree =
+diff --git a/tests/unit/gpu/mip_draw_test.cpp b/tests/unit/gpu/mip_draw_test.cpp
+new file mode 100644
+index 0000000..12dcf88
+--- /dev/null
++++ b/tests/unit/gpu/mip_draw_test.cpp
+@@ -0,0 +1,53 @@
++/**
++ * @file        tests/unit/gpu/mip_draw_test.cpp
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++#include "rex_test.h"
++
++#include "gpu/xenos/mip_draw.h"
++
++using rex::u32;
++using rex::gpu::HasSizeOfSmallerLevel;
++
++namespace {
++
++rex::xenos::TextureFetch MakeFetch(u32 width, u32 height, u32 levels, u32 mips) {
++  rex::xenos::TextureFetch fetch{};
++  fetch.dimension = rex::xenos::DataDimension::k2DOrStacked;
++  fetch.tiled = 1;
++  fetch.base_address = 0x0CAB9;
++  fetch.mip_address = mips;
++  fetch.mip_max_level = levels;
++  fetch.size_2d.width = width - 1;
++  fetch.size_2d.height = height - 1;
++  return fetch;
++}
++
++}  // namespace
++
++REX_TEST_CASE("Draws that make smaller levels are recognized", "[gpu][mips]") {
++  const auto fetch = MakeFetch(2048, 256, 3, 0x0CA11);
++  CHECK(HasSizeOfSmallerLevel(fetch, 1024, 128));
++  CHECK(HasSizeOfSmallerLevel(fetch, 512, 64));
++  CHECK(HasSizeOfSmallerLevel(fetch, 256, 32));
++  // A part of the width, as Madden draws them.
++  CHECK(HasSizeOfSmallerLevel(fetch, 256, 128));
++  CHECK(HasSizeOfSmallerLevel(fetch, 64, 32));
++  // The texture has only the levels that are made already.
++  CHECK(HasSizeOfSmallerLevel(MakeFetch(2048, 256, 1, 0x0CA11), 512, 64));
++}
++
++REX_TEST_CASE("Other draws are not taken for smaller levels", "[gpu][mips]") {
++  const auto fetch = MakeFetch(2048, 256, 3, 0x0CA11);
++  CHECK_FALSE(HasSizeOfSmallerLevel(fetch, 2048, 256));
++  CHECK_FALSE(HasSizeOfSmallerLevel(fetch, 1280, 720));
++  CHECK_FALSE(HasSizeOfSmallerLevel(fetch, 1280, 128));
++  CHECK_FALSE(HasSizeOfSmallerLevel(fetch, 1024, 100));
++  CHECK_FALSE(HasSizeOfSmallerLevel(fetch, 0, 0));
++  // Without levels, like most images of the screen.
++  CHECK_FALSE(HasSizeOfSmallerLevel(MakeFetch(1280, 720, 0, 0), 640, 360));
++  CHECK_FALSE(HasSizeOfSmallerLevel(MakeFetch(1280, 720, 1, 0), 640, 360));
++}
 diff --git a/tests/unit/gpu/resolve_recurrence_test.cpp b/tests/unit/gpu/resolve_recurrence_test.cpp
 new file mode 100644
-index 0000000..d29716d
+index 0000000..ee2497a
 --- /dev/null
 +++ b/tests/unit/gpu/resolve_recurrence_test.cpp
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,83 @@
 +/**
 + * @file        tests/unit/gpu/resolve_recurrence_test.cpp
 + *
@@ -1055,52 +1375,70 @@ index 0000000..d29716d
 +REX_TEST_CASE("A resolve made once is read back", "[gpu][resolve]") {
 +  ResolveRecurrence recurrence;
 +  for (u64 key = 0; key < 50; ++key)
-+    CHECK(recurrence.ShouldRead(key, 100));
++    CHECK(recurrence.ShouldRead(key, 100, key % 2 == 0));
 +}
 +
-+REX_TEST_CASE("A range resolved many times in a frame is a scratch image", "[gpu][resolve]") {
++REX_TEST_CASE("A screen image resolved many times in a frame is a scratch image",
++              "[gpu][resolve]") {
 +  ResolveRecurrence recurrence;
 +  u32 reads = 0;
 +  for (u32 i = 0; i < 12; ++i)
-+    reads += recurrence.ShouldRead(1, 100) ? 1 : 0;
++    reads += recurrence.ShouldRead(1, 100, true) ? 1 : 0;
 +  CHECK(reads == ResolveRecurrence::kEffectResolvesPerFrame - 1);
 +  // The same burst for the next scene.
 +  for (u32 i = 0; i < 12; ++i)
-+    CHECK_FALSE(recurrence.ShouldRead(1, 900));
++    CHECK_FALSE(recurrence.ShouldRead(1, 900, true));
++}
++
++REX_TEST_CASE("Textures made one after the other in one place are all read back",
++              "[gpu][resolve]") {
++  ResolveRecurrence recurrence;
++  for (u32 i = 0; i < 12; ++i)
++    CHECK(recurrence.ShouldRead(1, 100, false));
++  // Madden makes the images of 12 uniforms in 12 frames.
++  for (u64 frame = 101; frame < 112; ++frame)
++    CHECK(recurrence.ShouldRead(1, frame, false));
 +}
 +
 +REX_TEST_CASE("A resolve repeated every frame is read back only at first", "[gpu][resolve]") {
-+  ResolveRecurrence recurrence;
-+  u32 reads = 0;
-+  for (u64 frame = 1; frame <= 1000; ++frame)
-+    reads += recurrence.ShouldRead(1, frame) ? 1 : 0;
-+  CHECK(reads == ResolveRecurrence::kReadFrames);
++  for (const bool screen_shaped : {false, true}) {
++    ResolveRecurrence recurrence;
++    u32 reads = 0;
++    for (u64 frame = 1; frame <= 1000; ++frame)
++      reads += recurrence.ShouldRead(1, frame, screen_shaped) ? 1 : 0;
++    CHECK(reads == (screen_shaped ? ResolveRecurrence::kScreenReadFrames
++                                  : ResolveRecurrence::kEffectFrames - 1));
++  }
 +}
 +
 +REX_TEST_CASE("Targets that take turns between frames count as repeated", "[gpu][resolve]") {
 +  ResolveRecurrence recurrence;
 +  u32 reads = 0;
 +  for (u64 frame = 0; frame < 1000; ++frame)
-+    reads += recurrence.ShouldRead(frame % 5, frame) ? 1 : 0;
-+  CHECK(reads == 5 * ResolveRecurrence::kReadFrames);
++    reads += recurrence.ShouldRead(frame % 5, frame, true) ? 1 : 0;
++  CHECK(reads == 5 * ResolveRecurrence::kScreenReadFrames);
 +}
 +
 +REX_TEST_CASE("A range used for a short time is read back again after a pause", "[gpu][resolve]") {
 +  ResolveRecurrence recurrence;
 +  for (u64 frame = 1; frame <= 20; ++frame)
-+    recurrence.ShouldRead(1, frame);
-+  CHECK_FALSE(recurrence.ShouldRead(1, 21));
-+  CHECK(recurrence.ShouldRead(1, 21 + ResolveRecurrence::kMaxGapFrames + 1));
++    recurrence.ShouldRead(1, frame, true);
++  CHECK_FALSE(recurrence.ShouldRead(1, 21, true));
++  CHECK(recurrence.ShouldRead(1, 21 + ResolveRecurrence::kMaxGapFrames + 1, true));
 +}
 +
 +REX_TEST_CASE("An effect stays an effect over a pause until it is forgotten", "[gpu][resolve]") {
-+  ResolveRecurrence recurrence;
-+  u64 frame = 1;
-+  for (; frame <= ResolveRecurrence::kEffectFrames; ++frame)
-+    recurrence.ShouldRead(1, frame);
-+  frame += 600;
-+  CHECK_FALSE(recurrence.ShouldRead(1, frame));
-+  CHECK(recurrence.ShouldRead(1, frame + ResolveRecurrence::kForgetEffectFrames + 1));
++  for (const bool screen_shaped : {false, true}) {
++    ResolveRecurrence recurrence;
++    const u64 forget = screen_shaped ? ResolveRecurrence::kForgetScreenEffectFrames
++                                     : ResolveRecurrence::kForgetEffectFrames;
++    u64 frame = 1;
++    for (; frame <= ResolveRecurrence::kEffectFrames; ++frame)
++      recurrence.ShouldRead(1, frame, screen_shaped);
++    frame += forget - 1;
++    CHECK_FALSE(recurrence.ShouldRead(1, frame, screen_shaped));
++    CHECK(recurrence.ShouldRead(1, frame + forget + 1, screen_shaped));
++  }
 +}
 diff --git a/tests/unit/gpu/scaled_resolve_layout_test.cpp b/tests/unit/gpu/scaled_resolve_layout_test.cpp
 new file mode 100644
@@ -1239,6 +1577,65 @@ index 0000000..e41a2d4
 +                             reinterpret_cast<const u8*>(scaled.data()), 16, 4, 2, 2, 1, 1);
 +  REQUIRE(guest == std::vector<u32>{0xC0105u, 0x1D1CE5u, 0xC0105u, 0x1D1CE5u});
 +}
+diff --git a/tests/unit/gpu/texture_cache_test.cpp b/tests/unit/gpu/texture_cache_test.cpp
+index e426e55..14278c8 100644
+--- a/tests/unit/gpu/texture_cache_test.cpp
++++ b/tests/unit/gpu/texture_cache_test.cpp
+@@ -217,6 +217,54 @@ REX_TEST_CASE_METHOD(
+   CHECK((cache.binding_masks.back() & 1) != 0);
+ }
+ 
++REX_TEST_CASE_METHOD(Fixture,
++                     "A scaled resolve without a readback stays usable beside pages the CPU writes",
++                     "[gpu][texture_cache]") {
++  XenosOwner settings;
++  auto& memory = rex::test::GetTestMemory();
++  FakeTitleContext title(memory);
++  TestSharedMemory shared(title);
++  rex::xenos::RegisterFile registers;
++  SetTextureFetches(registers, 1);
++  TestTextureCache cache(registers, settings, shared, 2, 2);
++  cache.scaled_resolve_supported = true;
++  const rex::u32 texture_bytes = TextureBytes(cache, registers);
++
++  cache.MarkRangeAsResolved(TextureAddress(0), texture_bytes);
++  shared.ReloadRange(TextureAddress(0), texture_bytes);
++  cache.RequestTextures(1);
++  const TestTextureCache::Texture* scaled = cache.BoundTexture(0);
++  REQUIRE(scaled != nullptr);
++  CHECK(scaled->GetKey().scaled_resolve == 1);
++  CHECK(cache.loads == 1);
++  CHECK(shared.uploads == 0);
++
++  // It is loaded once and not for every draw.
++  cache.RequestTextures(1);
++  cache.RequestTextures(1);
++  CHECK(cache.loads == 1);
++
++  // A write fault in the same 64 pages, which invalidates the pages around it too.
++  {
++    auto lock = shared.AcquireLock();
++    shared.OnPhysicalWrite({TextureAddress(0) + texture_bytes + 0x2000, 4}, false);
++  }
++  cache.RequestTextures(1);
++  CHECK(cache.BoundTexture(0) == scaled);
++  CHECK(cache.loads == 1);
++
++  // Unscaled data of the range comes from guest memory.
++  CHECK(shared.RequestRange(TextureAddress(0), texture_bytes));
++  CHECK(shared.uploads == 1);
++  cache.RequestTextures(1);
++  CHECK(cache.BoundTexture(0) == scaled);
++
++  WriteFromCpu(shared, TextureAddress(0), texture_bytes);
++  cache.RequestTextures(1);
++  REQUIRE(cache.BoundTexture(0) != nullptr);
++  CHECK(cache.BoundTexture(0)->GetKey().scaled_resolve == 0);
++}
++
+ REX_TEST_CASE_METHOD(Fixture, "Two bindings of one texture load it once", "[gpu][texture_cache]") {
+   XenosOwner settings;
+   auto& memory = rex::test::GetTestMemory();
 diff --git a/tests/unit/gpu/texture_layout_test.cpp b/tests/unit/gpu/texture_layout_test.cpp
 index de6327c..e5c4e30 100644
 --- a/tests/unit/gpu/texture_layout_test.cpp

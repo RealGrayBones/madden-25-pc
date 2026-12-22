@@ -19,13 +19,15 @@ This project is not affiliated with or endorsed by Electronic Arts, the NFL, the
 4. Press **Build and play**. The first build downloads the engine and compiles the game. That takes
    about 10 minutes on a 24 thread PC and longer on others. Later starts are immediate.
 
-**Settings** in the launcher sets the resolution (720p, 1080p, 1440p or 4K) and the display mode, and can add
-a desktop shortcut. The launcher works with a mouse, a keyboard or a controller. The engine draws at whole
-multiples of 720p, so 1080p is drawn at 1440p and shrunk. You can use your own background picture. It stays on
+**Settings** in the launcher sets the resolution (720p, 1080p, 1440p or 4K), the frame rate and the display mode, and can add
+a desktop shortcut. The presets choose the first two: Low is 720p at 30, Medium 720p at 60 and High 1440p at 60. The launcher works with a mouse, a keyboard or a controller. The engine draws at whole
+multiples of 720p, so 1080p is drawn at 1440p and shrunk, and
+runs at the same speed as 1440p. For more speed, pick 720p. You can use your own background picture. It stays on
 your PC. When the project files change, it builds again.
 
-**Check for updates** gets the newest finished release from GitHub, not test versions. Your ISO, saves, settings and the engine stay, and
-the replaced files are kept in `backup\`. The launcher also looks for a new release when it opens.
+**Check for updates** gets the newest finished release from GitHub. Your ISO, saves, settings and the engine
+stay, and the replaced files are kept in `backup\`. The launcher also looks for a new release when it opens.
+With **Updates** set to **Beta** in the settings, it offers test versions too. They can have more bugs.
 
 Building needs Windows 10 or 11 (64-bit), Git, Visual Studio or its Build Tools with "Desktop
 development with C++", and LLVM 22 or newer. For LLVM, use
@@ -41,9 +43,12 @@ launcher warns about other versions.
 
 ## Options in the game
 
-**F1** opens the options in the game: resolution, display mode, smooth edges, texture detail, an FPS
-counter, controller, keyboard and sound. Use the mouse, or Tab, the arrow keys and Space. Resolution and
+**F1** opens the options in the game: resolution, display mode, smooth edges, texture detail, frame
+rate, an FPS counter, controller, keyboard and sound. Use the mouse, or Tab, the arrow keys and Space. Resolution and
 smooth edges need a restart, and the menu has a button for it. The menu does not pause the game.
+
+The frame rate can be 30, 60, 90 or 120, here and in the launcher. 60 is the normal choice. 90, 120
+and the 4K resolution are experimental, so expect bugs. If something looks wrong, go back to 60 and 1440p first.
 
 ## Playing with a keyboard
 
@@ -86,12 +91,15 @@ the same saved achievements.
 ## FAQ
 
 **The field is missing, or players are black.** Close the game completely and start it again from the
-launcher. If it comes back, open an issue with your graphics card, your resolution and the log from the
-newest folder in `reports\`.
+launcher. If it comes back, report it as below.
 
 **The game froze.** Wait 30 seconds before you close it. After 10 seconds without a new picture, the game writes
-`freeze.txt` in the newest folder in `reports\`, with what each part of the program was doing. Send that file and
-`madden25_001.log` with your report. They can contain folder names from your PC.
+`freeze.txt` in the newest folder in `reports\`, with what each part of the program was doing. Then report
+it as below.
+
+**How do I report a problem?** Open **Game files** in the launcher and press **Report a problem**. It puts the logs of
+your last two starts, your settings and your hardware into one zip in `reports\`, without folder names, saves or
+game files. Nothing is sent by itself. Attach the zip to an issue on GitHub and say what happened.
 
 **Windows says that `clang.exe` is for another machine type.** That is the LLVM version for ARM PCs.
 Uninstall it and use

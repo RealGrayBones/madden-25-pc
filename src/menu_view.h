@@ -15,6 +15,7 @@ struct State {
   int display = 0;     // Borderless, fullscreen, window
   int edges = 0;       // Off, on, strong
   int textures = 1;    // Original, medium, high
+  int frame_rate = 1;  // 30, 60, 90, 120
   int show_fps = 0;
   int vibration = 1;
   int deadzone = 0;  // Off, small, medium, large
@@ -65,11 +66,20 @@ class View {
       ImGui::PopFont();
 
       Heading("Picture");
-      if (state.resolution >= 0)
+      if (state.resolution >= 0) {
         Row("Resolution", state.resolution, {"720p", "1080p", "1440p", "4K"});
+        ImGui::SetCursorPosX(330 * s_);
+        if (state.resolution == 1)
+          Note("Same speed as 1440p. 720p is faster.", kAccent);
+        else
+          Note("4K is experimental. Expect bugs.", state.resolution == 3 ? kAccent : kDim);
+      }
       Row("Display", state.display, {"Borderless", "Fullscreen", "Window"});
       Row("Smooth edges", state.edges, {"Off", "On", "Strong"});
       Row("Texture detail", state.textures, {"Original", "Medium", "High"});
+      Row("Frame rate", state.frame_rate, {"30", "60", "90", "120"});
+      ImGui::SetCursorPosX(330 * s_);
+      Note("90 and 120 are experimental. Expect bugs.", state.frame_rate > 1 ? kAccent : kDim);
       Row("Show FPS", state.show_fps, {"Off", "On"});
       Heading("Controls");
       Row("Vibration", state.vibration, {"Off", "On"});

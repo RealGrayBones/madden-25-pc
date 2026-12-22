@@ -13,13 +13,14 @@ namespace Madden25
 {
     class Release
     {
-        public Version Version;
+        public string Version;  // As in version.txt: 0.2.1 or 0.3.0-beta.1
         public string Tag;
         public string Notes;
     }
 
     static class Updater
     {
+        static string all = "https://api.github.com/repos/RealGrayBones/madden-25-pc/releases?per_page=30";
         static string latest = "https://api.github.com/repos/RealGrayBones/madden-25-pc/releases/latest";
         static string archive = "https://github.com/RealGrayBones/madden-25-pc/archive/refs/tags/{0}.zip";
         const int MaxSize = 64 * 1024 * 1024;
@@ -43,30 +44,49 @@ namespace Madden25
             }
         }
 
-        public static Version Current
+        // Makes versions comparable, or null for another text. The fourth number is the test version, and
+        // the finished version is newer than all of them.
+        static Version Order(string text)
         {
-            get
-            {
-                try { return Version.Parse(CurrentText.Split('-')[0]); }
-                catch (Exception) { return new Version(0, 1, 0); }
-            }
+            Match match = Regex.Match(text, @"^(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:-beta\.(\d{1,5}))?$");
+            if (!match.Success) return null;
+            int test = match.Groups[4].Success ? int.Parse(match.Groups[4].Value) : int.MaxValue;
+            return new Version(int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value), int.Parse(match.Groups[3].Value), test);
         }
 
-        // The newest release, or null when this is the newest.
-        public static Release Find()
+        // The newest release, or null when this is the newest. Test versions only if the player wants them.
+        public static Release Find(bool beta)
         {
-            Dictionary<string, object> answer = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
-                Encoding.UTF8.GetString(Get(latest)));
-            object tag, notes;
-            Match match = Regex.Match(answer.TryGetValue("tag_name", out tag) ? Convert.ToString(tag) : "", @"^v(\d+\.\d+\.\d+)$");
-            if (!match.Success) throw new InvalidDataException("GitHub gave an answer that the launcher does not understand.");
-            Release release = new Release();
-            release.Version = Version.Parse(match.Groups[1].Value);
-            release.Tag = match.Value;
-            release.Notes = ToPlainText(answer.TryGetValue("body", out notes) ? Convert.ToString(notes) : "");
-            // The finished version replaces its own test versions.
-            bool finished = release.Version == Current && CurrentText.Contains("-");
-            return release.Version > Current || finished ? release : null;
+            JavaScriptSerializer reader = new JavaScriptSerializer();
+            reader.MaxJsonLength = MaxSize;
+            string answer = Encoding.UTF8.GetString(Get(beta ? all : latest));
+            List<Dictionary<string, object>> releases = new List<Dictionary<string, object>>();
+            if (beta) releases = reader.Deserialize<List<Dictionary<string, object>>>(answer);
+            else releases.Add(reader.Deserialize<Dictionary<string, object>>(answer));
+
+            Release best = null;
+            foreach (Dictionary<string, object> found in releases)
+            {
+                object value;
+                if (found.TryGetValue("draft", out value) && Convert.ToBoolean(value)) continue;
+                string tag = found.TryGetValue("tag_name", out value) ? Convert.ToString(value) : "";
+                Version order = tag.StartsWith("v", StringComparison.Ordinal) ? Order(tag.Substring(1)) : null;
+                if (order == null || !beta && tag.Contains("-") || best != null && order <= Order(best.Version)) continue;
+                best = new Release();
+                best.Version = tag.Substring(1);
+                best.Tag = tag;
+                best.Notes = ToPlainText(found.TryGetValue("body", out value) ? Convert.ToString(value) : "");
+            }
+            if (best == null) throw new InvalidDataException("GitHub gave an answer that the launcher does not understand.");
+            Version current = Order(CurrentText);
+            return current == null || Order(best.Version) > current ? best : null;
+        }
+
+        // What is new in the installed version, or "". The file comes with each release.
+        public static string InstalledNotes()
+        {
+            try { return ToPlainText(File.ReadAllText(Project.At("WHATS-NEW.md"))); }
+            catch (Exception) { return ""; }
         }
 
         public static void Install(Release release)
@@ -74,7 +94,7 @@ namespace Madden25
             if (Project.IsGameRunning()) throw new InvalidOperationException("Close the game first, then update.");
             Dictionary<string, byte[]> files = Unpack(Get(string.Format(archive, release.Tag)));
             byte[] version;
-            if (!files.TryGetValue("version.txt", out version) || Encoding.ASCII.GetString(version).Trim() != release.Version.ToString() ||
+            if (!files.TryGetValue("version.txt", out version) || Encoding.ASCII.GetString(version).Trim() != release.Version ||
                 !files.ContainsKey("Setup.cmd") || !files.ContainsKey(Path.Combine("launcher", "Launcher.cs")))
                 throw new InvalidDataException("The download is not a complete version of this project. Nothing was changed.");
 

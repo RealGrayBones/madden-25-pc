@@ -19,10 +19,11 @@ namespace Madden25
             public Glyph(int width, string outline) { Width = width; Outline = outline; }
         }
 
-        // Draws capitals and digits. The height is that of a capital letter.
+        // Draws capitals, digits and a few signs. The height is that of a capital letter.
         public static void Draw(Graphics g, string text, float height, Color color, RectangleF area, StringAlignment across)
         {
-            text = text.ToUpperInvariant();
+            // Without what has no outline here, because an error while painting closes the launcher.
+            text = new string(Array.FindAll(text.ToUpperInvariant().ToCharArray(), Glyphs.ContainsKey));
             float width = 0;
             foreach (char c in text) width += Glyphs[c].Width + Spacing;
             float scale = height / CapHeight;
@@ -111,6 +112,10 @@ namespace Madden25
             { '8', new Glyph(1012, "M506 -19Q258 -19 152 123Q46 265 46 525L46 642Q46 776 78 859Q110 942 196 986Q115 1019 81 1096Q47 1174 47 1289L47 1335Q47 1569 164 1676Q282 1782 506 1782Q736 1782 850 1672Q964 1563 964 1321Q964 1194 934 1108Q904 1022 815 984Q910 935 938 856Q966 776 966 642L966 525Q966 265 860 123Q754 -19 506 -19ZM506 1134Q599 1134 599 1302Q599 1358 580 1408Q560 1458 506 1458Q452 1458 432 1408Q413 1358 413 1302Q413 1134 506 1134ZM506 329Q602 329 602 484L602 645Q602 725 580 770Q559 815 506 815Q451 815 431 770Q411 725 411 645L411 484Q411 329 506 329Z") },
             { '9', new Glyph(1012, "M503 -16Q392 -16 296 22Q200 61 141 138Q82 215 82 329L82 519L421 519L421 483Q421 439 426 395Q430 351 448 322Q467 293 509 293Q568 293 591 326Q614 358 614 419L614 772Q589 726 539 697Q489 668 417 668Q272 668 193 726Q114 785 84 901Q54 1017 54 1191Q54 1367 97 1498Q140 1630 240 1703Q341 1776 513 1776Q697 1776 800 1714Q903 1651 946 1526Q988 1400 988 1211L988 735Q988 552 972 412Q957 272 908 177Q859 82 762 33Q665 -16 503 -16ZM521 979Q614 979 614 1104L614 1322Q614 1452 526 1452Q464 1452 452 1400Q440 1347 440 1265L440 1123Q440 979 521 979Z") },
             { ' ', new Glyph(480, "") },
+            // Plain shapes, not from the font.
+            { '.', new Glyph(400, "M50 0L50 330L350 330L350 0Z") },
+            { '-', new Glyph(520, "M40 640L40 930L480 930L480 640Z") },
+            { '\'', new Glyph(360, "M50 1760L330 1760L330 1450L230 1130L110 1130L150 1450L50 1450Z") },
         };
     }
 }

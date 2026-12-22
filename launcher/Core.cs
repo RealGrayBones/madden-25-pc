@@ -72,9 +72,38 @@ namespace Madden25
 
     class Settings
     {
+        // 4K is experimental.
         public static readonly string[] Resolutions = { "720p", "1080p", "1440p", "4K" };
         public string Resolution = "1440p";
+        // Above 60 is experimental.
+        public static readonly string[] FrameRates = { "30", "60", "90", "120" };
+        public string FrameRate = "60";
         public string Display = "borderless";
+        // Gets test versions too.
+        public bool Beta;
+        // The version whose news the player has seen, "" for a launcher that did not save it yet.
+        public string Seen = "";
+
+        public static readonly string[] Presets = { "Low", "Medium", "High", "Custom" };
+        static readonly string[] PresetResolutions = { "720p", "720p", "1440p" };
+        static readonly string[] PresetRates = { "30", "60", "60" };
+
+        // The preset that the choices match. Setting it makes the choices, except for "Custom".
+        public int Preset
+        {
+            get
+            {
+                for (int i = 0; i < PresetRates.Length; i++)
+                    if (Resolution == PresetResolutions[i] && FrameRate == PresetRates[i]) return i;
+                return PresetRates.Length;
+            }
+            set
+            {
+                if (value >= PresetRates.Length) return;
+                Resolution = PresetResolutions[value];
+                FrameRate = PresetRates[value];
+            }
+        }
         public string Iso = "";
 
         static string FilePath { get { return Project.At("launcher.json"); } }
@@ -82,6 +111,8 @@ namespace Madden25
         public static Settings Load()
         {
             Settings settings = new Settings();
+            // There is no older version to tell a new player about.
+            if (!File.Exists(FilePath)) settings.Seen = Updater.CurrentText;
             try
             {
                 Dictionary<string, object> saved =
@@ -92,6 +123,10 @@ namespace Madden25
                     settings.Resolution = Convert.ToInt32(value) == 1 ? "720p" : Convert.ToInt32(value) == 3 ? "4K" : "1440p";
                 if (saved.TryGetValue("resolution", out value) && Array.IndexOf(Resolutions, Convert.ToString(value)) >= 0)
                     settings.Resolution = Convert.ToString(value);
+                if (saved.TryGetValue("frame_rate", out value) && Array.IndexOf(FrameRates, Convert.ToString(value)) >= 0)
+                    settings.FrameRate = Convert.ToString(value);
+                if (saved.TryGetValue("updates", out value)) settings.Beta = Convert.ToString(value) == "beta";
+                if (saved.TryGetValue("seen_version", out value)) settings.Seen = Convert.ToString(value);
                 if (saved.TryGetValue("display", out value)) settings.Display = Convert.ToString(value);
                 if (saved.TryGetValue("iso", out value)) settings.Iso = Convert.ToString(value);
             }
@@ -112,7 +147,10 @@ namespace Madden25
             Dictionary<string, object> values = new Dictionary<string, object>();
             values["resolution"] = Resolution;
             values["display"] = Display;
+            values["frame_rate"] = FrameRate;
             values["iso"] = Iso;
+            values["updates"] = Beta ? "beta" : "normal";
+            values["seen_version"] = Seen;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(values));
         }
 
@@ -127,7 +165,13 @@ namespace Madden25
                 display += ",ui.resolution=1920x1080,ui.video_mode_width=1280,ui.video_mode_height=720";
             if (Display == "window")
                 display = "ui.fullscreen=false," + (Resolution == "720p" ? "ui.window_width=1280,ui.window_height=720" : "ui.window_width=1920,ui.window_height=1080");
-            return string.Format("gpu.resolution_scale_x={0},gpu.resolution_scale_y={0},{1}", scale, display);
+            // Pictures drawn, steps of the game and vertical blanks per second, as in kFrameRates of
+            // src\madden25_menu.cpp. 0 is the game's own choice, 60.
+            string rate = "fps.rate=0,fps.steps=0,gpu.vblank_rate=0";
+            if (FrameRate == "30") rate = "fps.rate=30,fps.steps=0,gpu.vblank_rate=0";
+            if (FrameRate == "90") rate = "fps.rate=90,fps.steps=90,gpu.vblank_rate=180";
+            if (FrameRate == "120") rate = "fps.rate=120,fps.steps=120,gpu.vblank_rate=240";
+            return string.Format("gpu.resolution_scale_x={0},gpu.resolution_scale_y={0},{1},{2}", scale, display, rate);
         }
     }
 

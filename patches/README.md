@@ -45,6 +45,12 @@ applies it. For each change, this page records the symptom, the evidence, the re
   minute, at 720p 0.8). A range that repeated for 60 frames, or that is resolved 8 times in one frame,
   now stays an effect until it is unused for 3,600 frames. On the recorded list the largest copy in
   play falls from 54 MB to 5 MB. Not yet measured in the game.
+- **Update 2:** white dots on the Steelers' helmets in Baltimore. With `full` they are right
+  (run-20261222-141745). While a game loads, Madden makes 12 sets of 512x512 images in one place, one set
+  per frame, and the copies stopped after 8. Now only images with the shape of the screen stop after 8
+  frames. All others are copied until they have repeated for 60 frames, and count as new after 300 frames
+  without use. On the recorded list all 12 sets are copied, in 0.9 s in total, and the largest copy in play
+  stays at 5 MB. The user confirmed the helmets in the game. The broken crowd is another fault, see 9.
 - **Files:** `src/gpu/xenos/resolve_recurrence.h`, `command_processor.*`, `xenos_settings.h`,
   `d3d12/command_processor.*`, `tests/unit/gpu/resolve_recurrence_test.cpp`, `tests/unit/CMakeLists.txt`
 
@@ -101,3 +107,22 @@ others. Turning the option off gave the original bytes back. The single pictures
 (run-20261222-005653), and the keys of the sheet showed over the receivers before the snap.
 Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 `src/gpu/xenos/pipeline/texture/cache.cpp`, `src/gpu/xenos/shared_memory.h`.
+
+## 9. The crowd breaks in later games at a higher draw resolution
+- **Symptom:** parts of the crowd flicker, turn grey or disappear, mostly from the second or third game of
+  a session on, above 720p, when the GPU needs all of its time. With 60 FPS in the F1 menu it stopped.
+- **Evidence:** Madden draws its crowd into a 2048x256 image and makes three smaller levels from it with
+  one draw and one resolve each. Two runs recorded every level. The image and its first smaller level were
+  right in all frames. The second level was grey, empty or a wrong piece, and the third is made from it.
+  Shaders, state, textures and constants of the draws were the same in good and bad frames.
+- **Cause:** not known. It can be in the SDK or in the graphics driver. Barriers for all resources, setting
+  all state or the render targets again, and resolves through the EDRAM buffer did not stop it.
+- **Change:** at a scaled resolution, a draw that makes a smaller level of a resolved texture begins a new
+  submission. It does not wait for the GPU. Direct3D 12 only. In Madden these are three draws in a frame.
+- **Result:** frames with a wrong second level in two broken games: 599 of 1,348 without the change and 0 of
+  1,028 with it (run-20261222-171639), then 1,323 of 1,721 and 0 of 1,709 (run-20261222-172718). In the
+  second run a frame took 8.57 ms without it and 8.64 ms with it. Measured on an RTX 5070 Ti only, with a
+  test build that chose the three draws by the address of the image. The rule in this patch has unit tests. The
+  user played with it at 1440p and 120 FPS and saw no broken crowd.
+- **Files:** `src/gpu/xenos/mip_draw.h`, `d3d12/command_processor.*`, `pipeline/texture/cache.h`,
+  `tests/unit/gpu/mip_draw_test.cpp`
