@@ -100,7 +100,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | Discord Rich Presence | Works | |
 | Custom Controller Mapping | Planned | |
 | Ready-made engine download | Planned | For a much faster first setup |
-| Online play | TBD | H2H is very unlikely, would see if creating a offline ultimate team could work |
+| Online play | TBD | H2H is very unlikely |
 | Linux | Not available | The launcher and scripts are made for Windows |
 
 ## Tested PCs
