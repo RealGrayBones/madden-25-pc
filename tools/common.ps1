@@ -1,8 +1,17 @@
-# Shared by steps 2 and 3. Loads the Visual Studio environment and finds Clang 22+.
+# Shared by the other scripts. Finds the engine and the build tools.
 $Root = Split-Path -Parent $PSScriptRoot
 $Reports = Join-Path $Root 'reports'
 $Sdk = Join-Path $Root 'sdk'
 $SdkInstall = Join-Path $Sdk 'out\install\win-amd64'
+$Patch = Join-Path $Root 'patches\rexglue-v0.15.0.diff'
+# A release can bring the engine ready to use, in .\engine. It counts only when it was made with exactly
+# the patches that are here. Otherwise step 2 builds the engine from its source.
+$Engine = Join-Path $Root 'engine'
+$HasReadyEngine = $false
+if (Test-Path -LiteralPath (Join-Path $Engine 'made-from.txt')) {
+  $HasReadyEngine = (Get-Content -LiteralPath (Join-Path $Engine 'made-from.txt') -TotalCount 1) -eq (Get-FileHash -LiteralPath $Patch).Hash
+}
+if ($HasReadyEngine) { $SdkInstall = $Engine }
 $SdkTag = 'v0.15.0'
 $Python = Join-Path $Root 'toolchain\python\python.exe'
 $SdkCommit = '0a5135fadf3befbf7782a7417cef68c730c5b443'
@@ -76,7 +85,42 @@ function Get-SourceHash {
   return ($hashes -join '-')
 }
 
+# The build tools come from Visual Studio and LLVM when they are installed. Otherwise from
+# .\toolchain\build, where tools\get-tools.py puts them without installing anything.
+$PortableTools = Join-Path $Root 'toolchain\build'
 function Initialize-Toolchain {
+  $script:ToolsUsed = 'installed'
+  $portable = Test-Path -LiteralPath (Join-Path $PortableTools 'ready.json')
+  # tools\make-release.ps1 -Test makes this file.
+  if (-not (Test-Path -LiteralPath (Join-Path $Root 'toolchain\only-portable.txt'))) {
+    try { Initialize-InstalledTools; return } catch { if (-not $portable) { throw } }
+  }
+  if (-not $portable) { throw 'The build tools are not in toolchain\build. Run tools\get-tools.py.' }
+  Initialize-PortableTools
+}
+
+function Initialize-PortableTools {
+  $script:ToolsUsed = 'portable'
+  $tools = [IO.File]::ReadAllText((Join-Path $PortableTools 'ready.json')) | ConvertFrom-Json
+  $join = { param($list) (@($list) | ForEach-Object { Join-Path $PortableTools $_.Replace('/', '\') }) -join ';' }
+  $env:PATH = "$(& $join $tools.path);$env:PATH"
+  $env:INCLUDE = & $join $tools.include
+  $env:LIB = & $join $tools.lib
+  $env:VCToolsInstallDir = (Join-Path $PortableTools "ms\VC\Tools\MSVC\$($tools.msvc)") + '\'
+  $env:VCToolsVersion = $tools.msvc
+  $env:WindowsSdkDir = (Join-Path $PortableTools 'ms\Windows Kits\10') + '\'
+  $env:WindowsSDKVersion = "$($tools.sdk)\"
+  $env:UniversalCRTSdkDir = $env:WindowsSdkDir
+  $env:UCRTVersion = $tools.sdk
+  # Clang asks cl.exe for this version, and that program is not here.
+  $env:CXXFLAGS = '-fms-compatibility-version=19.44'
+  # This PC may not have the C++ runtime of Microsoft either, and the engine's tool needs it.
+  $script:Runtime = Join-Path $PortableTools $tools.runtime.Replace('/', '\')
+  Copy-Item -Path (Join-Path $Runtime '*.dll') -Destination (Join-Path $SdkInstall 'bin') -Force
+  Write-Host "Using $PortableTools"
+}
+
+function Initialize-InstalledTools {
   $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
   if (-not (Test-Path $vswhere)) { throw 'Visual Studio with C++ is not installed. Run tools\1-check.ps1.' }
   $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -100,7 +144,8 @@ function Initialize-Toolchain {
   # Visual Studio brings its own CMake and Ninja. Copies already on PATH are the fallback.
   $vsCMake = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake'
   $env:PATH = "$chosen;$vsCMake\CMake\bin;$vsCMake\Ninja;$env:PATH"
-  foreach ($tool in 'git', 'cmake', 'ninja') {
+  $needed = if ($HasReadyEngine) { 'cmake', 'ninja' } else { 'git', 'cmake', 'ninja' }
+  foreach ($tool in $needed) {
     if (-not (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue)) { throw "$tool was not found." }
   }
   Write-Host "Using $chosen"

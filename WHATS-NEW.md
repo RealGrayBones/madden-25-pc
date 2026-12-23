@@ -1,3 +1,16 @@
+# Version 0.2.2-beta.3
+
+## New
+
+- **Much easier setup**: you no longer need Visual Studio, Git, LLVM or administrator rights. One button downloads the build tools into the launcher's own folder and builds the game
+- **Ready-made engine**: it now comes with the download, so the first setup only has to build the game
+- **Restart now** in the F1 menu also works when another launcher starts the game
+
+## Changed
+
+- Download the file that ends in Windows-x64.zip from now on, and not the source code
+- Updates bring the new engine with them
+
 # Version 0.2.2-beta.2
 
 ## Changed

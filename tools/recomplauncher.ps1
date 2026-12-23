@@ -1,11 +1,12 @@
 # What RecompLauncher (recomplauncher.com) runs, through recomplauncher.cmd. See recomplauncher.json.
-#   build <iso>                                  builds the game when it is not up to date
-#   play <iso> [-Resolution ...] [-Display ...]  starts it and waits until it closes
+#   build <iso> [-AcceptLicense]  builds the game when it is not up to date. Gets missing build tools
+#                                 when the player accepted the license terms of Microsoft
+#   play <iso>                    starts it and waits. The settings are in launcher.json, which
+#                                 RecompLauncher, our own launcher and the F1 menu all change
 param(
   [Parameter(Mandatory)][ValidateSet('build', 'play')][string]$Action,
   [Parameter(Mandatory)][string]$Iso,
-  [ValidateSet('720p', '1080p', '1440p', '4K')][string]$Resolution = '1440p',
-  [ValidateSet('borderless', 'exclusive', 'window')][string]$Display = 'borderless'
+  [switch]$AcceptLicense
 )
 $ErrorActionPreference = 'Stop'
 $env:MADDEN25_ISO = $Iso
@@ -19,13 +20,14 @@ if ($Action -eq 'build') {
     exit 0
   }
   try {
-    & (Join-Path $PSScriptRoot 'update.ps1')
+    & (Join-Path $PSScriptRoot 'update.ps1') -AcceptLicense:$AcceptLicense
     Update-Achievements
   } catch {
     # Players see the last lines.
     Write-Output "$_"
-    Write-Output 'Building needs Git, Visual Studio with "Desktop development with C++", and LLVM 22 or newer.'
-    Write-Output 'Install what is missing, then press Set Up again.'
+    if (-not $AcceptLicense -and "$_" -match 'Visual Studio|Clang|build tools|was not found') {
+      Write-Output 'The build needs C++ tools. Turn on the option for them in the setup, then press Set Up again.'
+    }
     exit 1
   }
   Write-Output 'progress 1 Done'
@@ -33,14 +35,36 @@ if ($Action -eq 'build') {
 }
 
 # The same settings as Settings.ToGameSettings in launcher\Core.cs.
-$scale = @{ '720p' = 1; '1080p' = 1; '1440p' = 2; '4K' = 3 }[$Resolution]
-$real = if ($Resolution -eq '1080p') { 'true' } else { 'false' }  # 1.5 times 720p has a setting of its own
-$set = "gpu.resolution_scale_x=$scale,gpu.resolution_scale_y=$scale,gpu.resolution_scale_three_halves=$real"
-if ($Display -eq 'window') {
-  $size = if ($Resolution -eq '720p') { 1280, 720 } else { 1920, 1080 }
-  $set += ",ui.fullscreen=false,ui.window_width=$($size[0]),ui.window_height=$($size[1])"
-} elseif ($Display -eq 'exclusive') {
-  $set += ',ui.fullscreen=true,ui.fullscreen_exclusive=true'
-  if ($Resolution -eq '1080p') { $set += ',ui.resolution=1920x1080,ui.video_mode_width=1280,ui.video_mode_height=720' }
-} else { $set += ',ui.fullscreen=true,ui.fullscreen_exclusive=false' }
-& (Join-Path $PSScriptRoot '4-boot.ps1') -Set $set
+function Get-GameSettings {
+  try { $saved = [IO.File]::ReadAllText((Join-Path $Root 'launcher.json')) | ConvertFrom-Json } catch { $saved = $null }
+  $pick = { param($name, $choices, $default) if ($saved -and [string]$saved.$name -cin $choices) { [string]$saved.$name } else { $default } }
+  $Resolution = & $pick 'resolution' @('720p', '1080p', '1440p', '4K') '1440p'
+  $Display = & $pick 'display' @('borderless', 'exclusive', 'window') 'borderless'
+  $FrameRate = & $pick 'frame_rate' @('30', '60', '90', '120') '60'
+  $VSync = & $pick 'vsync' @('on', 'off') 'on'
+  $scale = @{ '720p' = 1; '1080p' = 1; '1440p' = 2; '4K' = 3 }[$Resolution]
+  $real = if ($Resolution -eq '1080p') { 'true' } else { 'false' }  # 1.5 times 720p has a setting of its own
+  $set = "gpu.resolution_scale_x=$scale,gpu.resolution_scale_y=$scale,gpu.resolution_scale_three_halves=$real"
+  if ($Display -eq 'window') {
+    $size = if ($Resolution -eq '720p') { 1280, 720 } else { 1920, 1080 }
+    $set += ",ui.fullscreen=false,ui.window_width=$($size[0]),ui.window_height=$($size[1])"
+  } elseif ($Display -eq 'exclusive') {
+    $set += ',ui.fullscreen=true,ui.fullscreen_exclusive=true'
+    if ($Resolution -eq '1080p') { $set += ',ui.resolution=1920x1080,ui.video_mode_width=1280,ui.video_mode_height=720' }
+  } else { $set += ',ui.fullscreen=true,ui.fullscreen_exclusive=false' }
+  $set += @{
+    '30' = ',fps.rate=30,fps.steps=0,gpu.vblank_rate=0'
+    '60' = ',fps.rate=0,fps.steps=0,gpu.vblank_rate=0'
+    '90' = ',fps.rate=90,fps.steps=90,gpu.vblank_rate=180'
+    '120' = ',fps.rate=120,fps.steps=120,gpu.vblank_rate=240'
+  }[$FrameRate]
+  $set += if ($VSync -eq 'off') { ',gpu.host_vsync=false' } else { ',gpu.host_vsync=true' }
+  return $set
+}
+
+# "Restart now" in the F1 menu ends the game with this code, see src\madden25_menu.h.
+do {
+  & (Join-Path $PSScriptRoot '4-boot.ps1') -Launcher -Set (Get-GameSettings)
+  $run = Get-ChildItem -LiteralPath $Reports -Directory -Filter 'run-*' | Sort-Object Name | Select-Object -Last 1
+  $ended = Join-Path $run.FullName 'exit.txt'
+} while ((Test-Path -LiteralPath $ended) -and (Get-Content -LiteralPath $ended -TotalCount 1) -like 'Exit code 75 *')

@@ -1,5 +1,5 @@
 // Updates the project from its releases on GitHub. Replaces the project's own files only: the ISO, saves,
-// settings, the engine and everything built stay. C# 5 only, like the rest.
+// settings and everything built stay. C# 5 only, like the rest.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,6 +16,7 @@ namespace Madden25
         public string Version;  // As in version.txt: 0.2.1 or 0.3.0-beta.1
         public string Tag;
         public string Notes;
+        public string Package;  // The file for players, with the engine ready to use. Older releases have none.
     }
 
     static class Updater
@@ -77,6 +78,7 @@ namespace Madden25
                 one.Version = tag.Substring(1);
                 one.Tag = tag;
                 one.Notes = ToPlainText("# Version " + one.Version + "\n\n" + (found.TryGetValue("body", out value) ? Convert.ToString(value) : ""));
+                one.Package = FindPackage(found);
                 newer.Add(one);
             }
             if (!any) throw new InvalidDataException("GitHub gave an answer that the launcher does not understand.");
@@ -89,6 +91,21 @@ namespace Madden25
             return newer[0];
         }
 
+        static string FindPackage(Dictionary<string, object> release)
+        {
+            object value;
+            System.Collections.IEnumerable assets = release.TryGetValue("assets", out value) ? value as System.Collections.IEnumerable : null;
+            if (assets == null) return null;
+            foreach (object item in assets)
+            {
+                Dictionary<string, object> asset = item as Dictionary<string, object>;
+                object name, url;
+                if (asset != null && asset.TryGetValue("name", out name) && asset.TryGetValue("browser_download_url", out url) &&
+                    Convert.ToString(name).EndsWith("-Windows-x64.zip", StringComparison.OrdinalIgnoreCase)) return Convert.ToString(url);
+            }
+            return null;
+        }
+
         // What is new in the installed version and was new in the older ones, or "". The file comes with each release.
         public static string InstalledNotes()
         {
@@ -99,7 +116,8 @@ namespace Madden25
         public static void Install(Release release)
         {
             if (Project.IsGameRunning()) throw new InvalidOperationException("Close the game first, then update.");
-            Dictionary<string, byte[]> files = Unpack(Get(string.Format(archive, release.Tag)));
+            Dictionary<string, byte[]> files = release.Package != null
+                ? Unpack(Get(release.Package), 0) : Unpack(Get(string.Format(archive, release.Tag)), 1);
             byte[] version;
             if (!files.TryGetValue("version.txt", out version) || Encoding.ASCII.GetString(version).Trim() != release.Version ||
                 !files.ContainsKey("Setup.cmd") || !files.ContainsKey(Path.Combine("launcher", "Launcher.cs")))
@@ -157,6 +175,15 @@ namespace Madden25
                     if (!files.ContainsKey(name)) stale.Add(name);
                 }
             }
+            // The engine has folders of its own. A download without one keeps the old engine, and step 2 sees
+            // that it does not fit any more.
+            string engine = Project.At("engine");
+            if (files.ContainsKey(Path.Combine("engine", "made-from.txt")) && Directory.Exists(engine))
+                foreach (string path in Directory.GetFiles(engine, "*", SearchOption.AllDirectories))
+                {
+                    string name = Path.Combine("engine", path.Substring(engine.Length + 1));
+                    if (!files.ContainsKey(name)) stale.Add(name);
+                }
             return stale;
         }
 
@@ -167,8 +194,9 @@ namespace Madden25
             return true;
         }
 
-        // The files of the archive by their path in the project. GitHub puts them all in one folder.
-        static Dictionary<string, byte[]> Unpack(byte[] data)
+        // The files of the archive by their path in the project. GitHub puts the source in one more folder,
+        // which is skipped.
+        static Dictionary<string, byte[]> Unpack(byte[] data, int skip)
         {
             Dictionary<string, byte[]> files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             using (ZipArchive zip = new ZipArchive(new MemoryStream(data), ZipArchiveMode.Read))
@@ -177,14 +205,16 @@ namespace Madden25
                 {
                     string[] parts = entry.FullName.Split('/');
                     if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
-                    if (parts.Length < 2) throw new InvalidDataException("The download has an unexpected layout. Nothing was changed.");
-                    for (int i = 1; i < parts.Length; i++)
-                        if (!Regex.IsMatch(parts[i], @"^[A-Za-z0-9_.\- ]+$") || parts[i].Trim('.', ' ') == "")
+                    if (parts.Length <= skip) throw new InvalidDataException("The download has an unexpected layout. Nothing was changed.");
+                    for (int i = skip; i < parts.Length; i++)
+                        if (!Regex.IsMatch(parts[i], @"^[A-Za-z0-9_.+\- ]+$") || parts[i].Trim('.', ' ') == "")
                             throw new InvalidDataException("The download has a file with an unexpected name. Nothing was changed.");
-                    if (Array.IndexOf(Kept, parts[1].ToLowerInvariant()) >= 0)
+                    // This program itself is running. Setup.cmd makes the new one.
+                    if (string.Equals(entry.FullName, "Madden 25.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (Array.IndexOf(Kept, parts[skip].ToLowerInvariant()) >= 0)
                         throw new InvalidDataException("The download would replace your own files. Nothing was changed.");
                     using (Stream stream = entry.Open())
-                        files[string.Join(Path.DirectorySeparatorChar.ToString(), parts, 1, parts.Length - 1)] = Read(stream);
+                        files[string.Join(Path.DirectorySeparatorChar.ToString(), parts, skip, parts.Length - skip)] = Read(stream);
                 }
             }
             return files;

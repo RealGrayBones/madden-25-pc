@@ -44,6 +44,24 @@
     "done": [
       "{install}/out/build/win-amd64/RelWithDebInfo/madden25.exe",
       "{install}/out/built-from.txt"
+    ],
+    "options": [
+      {
+        "id": "tools",
+        "label": "Microsoft's C++ libraries and Windows SDK",
+        "note": "Needed to build the game on your PC. Downloaded from Microsoft if this PC does not have them. Nothing is installed in Windows.",
+        "os": [
+          "windows"
+        ],
+        "required": true,
+        "args": [
+          "-AcceptLicense"
+        ],
+        "license": {
+          "name": "Microsoft Visual Studio license terms",
+          "url": "https://visualstudio.microsoft.com/license-terms/"
+        }
+      }
     ]
   },
   "saves": [
@@ -61,71 +79,140 @@
       }
     ]
   },
+  "config": [
+    {
+      "format": "json",
+      "file": [
+        {
+          "path": "{install}/launcher.json"
+        }
+      ],
+      "new": {
+        "resolution": "\"1440p\"",
+        "display": "\"borderless\"",
+        "frame_rate": "\"60\"",
+        "vsync": "\"on\""
+      }
+    }
+  ],
   "settings": [
     {
       "id": "resolution",
       "label": "Resolution",
-      "in": "args",
-      "help": "What the game draws at. 1080p is drawn at 1440p and shrunk. 4K needs a strong graphics card.",
+      "help": "What the game draws at. 4K is experimental and needs a strong graphics card.",
       "choices": [
         {
-          "label": "1440p",
-          "args": [
-            "-Resolution",
-            "1440p"
-          ]
-        },
-        {
           "label": "720p",
-          "args": [
-            "-Resolution",
-            "720p"
-          ]
+          "set": {
+            "resolution": "\"720p\""
+          }
         },
         {
           "label": "1080p",
-          "args": [
-            "-Resolution",
-            "1080p"
-          ]
+          "set": {
+            "resolution": "\"1080p\""
+          }
+        },
+        {
+          "label": "1440p",
+          "set": {
+            "resolution": "\"1440p\""
+          }
         },
         {
           "label": "4K",
-          "args": [
-            "-Resolution",
-            "4K"
-          ]
+          "set": {
+            "resolution": "\"4K\""
+          }
         }
-      ]
+      ],
+      "defaults": {
+        "resolution": "\"1440p\""
+      }
     },
     {
       "id": "display",
       "label": "Window",
-      "in": "args",
-      "help": "Fullscreen covers the screen and lets you switch apps quickly. Exclusive gives the game the screen to itself.",
+      "help": "Borderless covers the screen and lets you switch apps quickly. Fullscreen gives the game the screen to itself.",
       "choices": [
         {
+          "label": "Windowed",
+          "set": {
+            "display": "\"window\""
+          }
+        },
+        {
+          "label": "Borderless Fullscreen",
+          "set": {
+            "display": "\"borderless\""
+          }
+        },
+        {
           "label": "Fullscreen",
-          "args": [
-            "-Display",
-            "borderless"
-          ]
-        },
-        {
-          "label": "Exclusive",
-          "args": [
-            "-Display",
-            "exclusive"
-          ]
-        },
-        {
-          "label": "Window",
-          "args": [
-            "-Display",
-            "window"
-          ]
+          "set": {
+            "display": "\"exclusive\""
+          }
         }
-      ]
+      ],
+      "defaults": {
+        "display": "\"borderless\""
+      }
+    },
+    {
+      "id": "frame_rate",
+      "label": "Frame rate",
+      "help": "60 is the normal choice. 90 and 120 are experimental.",
+      "choices": [
+        {
+          "label": "30 FPS",
+          "set": {
+            "frame_rate": "\"30\""
+          }
+        },
+        {
+          "label": "60 FPS",
+          "set": {
+            "frame_rate": "\"60\""
+          }
+        },
+        {
+          "label": "90 FPS",
+          "set": {
+            "frame_rate": "\"90\""
+          }
+        },
+        {
+          "label": "120 FPS",
+          "set": {
+            "frame_rate": "\"120\""
+          }
+        }
+      ],
+      "defaults": {
+        "frame_rate": "\"60\""
+      }
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "help": "Off is not held to the speed of your monitor, but the picture can tear.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "vsync": "\"on\""
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "vsync": "\"off\""
+          }
+        }
+      ],
+      "defaults": {
+        "vsync": "\"on\""
+      }
     }
   ],
   "actions": [
@@ -141,5 +228,6 @@
       "help": "One folder for each time you played.",
       "open": "logs"
     }
-  ]
+  ],
+  "handles_discord_presence": true
 }

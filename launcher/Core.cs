@@ -48,6 +48,17 @@ namespace Madden25
             return true;
         }
 
+        // A release brings the engine ready to use. It counts only for the patches that it was made with, the
+        // same check as in tools\common.ps1.
+        public static bool HasReadyEngine
+        {
+            get
+            {
+                string made = At("engine", "made-from.txt");
+                return File.Exists(made) && string.Equals(File.ReadAllText(made).Trim(), Hash(At("patches", "rexglue-v0.15.0.diff")), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
         static string Hash(string file)
         {
             using (SHA256 sha = SHA256.Create())
@@ -294,7 +305,6 @@ namespace Madden25
 
     class Requirement
     {
-        public string Id;  // For tools\install-tools.ps1.
         public string Name;
         public bool Ok;
         public string Detail;
@@ -304,65 +314,34 @@ namespace Madden25
     // The tools that building the game needs. The scripts check them again.
     static class Toolchain
     {
-        // The x64 installer itself. The list of releases also has one for ARM PCs with almost the same name.
-        const string LlvmInstaller =
-            "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe";
-
+        // The installed ones, or else a copy that tools\get-tools.py puts in the toolchain folder.
         public static List<Requirement> Check()
         {
-            RefreshPath();
+            Requirement item = new Requirement();
+            item.Name = "Build tools";
+            item.Url = "https://visualstudio.microsoft.com/license-terms/";
+            bool own = File.Exists(Project.At("toolchain", "build", "ready.json"));
+            item.Ok = own || HasInstalled();
+            item.Detail = own ? "Ready, in the toolchain folder"
+                        : item.Ok ? "Visual Studio and LLVM are installed"
+                        : "About 450 MB, mostly from Microsoft. Nothing is installed in Windows.";
             List<Requirement> all = new List<Requirement>();
-            all.Add(Make("git", "Git", FindOnPath("git.exe") != null, "Installed", "Needed to download the engine",
-                         "https://git-scm.com/downloads/win"));
-            string studio = FindVisualStudio();
-            all.Add(Make("studio", "Visual Studio C++", studio != null, "Installed", "Get the Build Tools, tick \"Desktop development with C++\"",
-                         "https://visualstudio.microsoft.com/visual-cpp-build-tools/"));
-            string llvm = Combine(Environment.GetEnvironmentVariable("ProgramFiles"), "LLVM", "bin", "clang.exe");
-            bool arm = File.Exists(llvm) && !IsForThisPc(llvm);
-            int clang = Math.Max(arm ? 0 : ClangVersion(llvm),
-                                 studio == null ? 0 : ClangVersion(Combine(studio, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe")));
-            all.Add(Make("llvm", "LLVM 22 or newer", clang >= 22, "Version " + clang,
-                         arm ? "This one is for ARM PCs. Uninstall it, then press Get"
-                         : clang > 0 ? "Version " + clang + " is too old" : "Press Get to download the installer",
-                         LlvmInstaller));
+            all.Add(item);
             return all;
         }
 
-        // Windows 11 and up to date Windows 10 have winget.
-        public static bool CanInstall
+        // What Initialize-InstalledTools in tools\common.ps1 looks for.
+        static bool HasInstalled()
         {
-            get
-            {
-                return File.Exists(Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "Microsoft", "WindowsApps", "winget.exe")) ||
-                       FindOnPath("winget.exe") != null;
-            }
-        }
-
-        // A program keeps the PATH it started with. Adds what an installer added since then, for the
-        // check here and for the scripts, which inherit it.
-        static void RefreshPath()
-        {
-            string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-            List<string> folders = new List<string>(path.Split(Path.PathSeparator));
-            foreach (EnvironmentVariableTarget target in new EnvironmentVariableTarget[] { EnvironmentVariableTarget.Machine, EnvironmentVariableTarget.User })
-            {
-                string saved = Environment.GetEnvironmentVariable("PATH", target) ?? "";
-                foreach (string folder in saved.Split(Path.PathSeparator))
-                    if (folder != "" && !folders.Exists(delegate(string known) { return string.Equals(known, folder, StringComparison.OrdinalIgnoreCase); }))
-                        folders.Add(folder);
-            }
-            Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator.ToString(), folders.ToArray()));
-        }
-
-        static Requirement Make(string id, string name, bool ok, string good, string bad, string url)
-        {
-            Requirement item = new Requirement();
-            item.Id = id;
-            item.Name = name;
-            item.Ok = ok;
-            item.Detail = ok ? good : bad;
-            item.Url = url;
-            return item;
+            if (File.Exists(Project.At("toolchain", "only-portable.txt"))) return false;
+            string studio = FindVisualStudio();
+            if (studio == null) return false;
+            string cmake = Combine(studio, "Common7", "IDE", "CommonExtensions", "Microsoft", "CMake");
+            if (!File.Exists(Combine(cmake, "CMake", "bin", "cmake.exe")) && FindOnPath("cmake.exe") == null) return false;
+            if (!File.Exists(Combine(cmake, "Ninja", "ninja.exe")) && FindOnPath("ninja.exe") == null) return false;
+            string llvm = Combine(Environment.GetEnvironmentVariable("ProgramFiles"), "LLVM", "bin", "clang.exe");
+            return IsForThisPc(llvm) && ClangVersion(llvm) >= 22 ||
+                   ClangVersion(Combine(studio, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe")) >= 22;
         }
 
         static string Combine(string first, params string[] rest)
@@ -444,7 +423,7 @@ namespace Madden25
         }
     }
 
-    enum JobKind { Update, Game, Tools }
+    enum JobKind { Update, Game }
 
     // One of the scripts in tools, run without a console window.
     class Job
@@ -463,15 +442,6 @@ namespace Madden25
                 Environment.GetEnvironmentVariable("SystemRoot") ?? "", "System32"), "WindowsPowerShell"), "v1.0"), "powershell.exe");
             info.Arguments = "-NoProfile -ExecutionPolicy Bypass -OutputFormat Text " + arguments;
             info.WorkingDirectory = Project.Root;
-            if (kind == JobKind.Tools)
-            {
-                // Windows asks for permission. Such a program cannot send its output here.
-                info.UseShellExecute = true;
-                info.Verb = "runas";
-                info.WindowStyle = ProcessWindowStyle.Hidden;
-                process.Start();
-                return;
-            }
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
             info.RedirectStandardError = true;
@@ -484,20 +454,13 @@ namespace Madden25
         }
 
         static string ProgressFile { get { return Path.Combine(Project.Reports, "update-progress.txt"); } }
-        static string ToolsProgressFile { get { return Path.Combine(Project.Reports, "tools-progress.txt"); } }
 
-        public static Job StartTools(List<string> ids)
-        {
-            Directory.CreateDirectory(Project.Reports);
-            File.WriteAllText(ToolsProgressFile, "Starting...");
-            return new Job(JobKind.Tools, "-File \"" + Project.At("tools", "install-tools.ps1") + "\" -Tools " + string.Join(",", ids.ToArray()));
-        }
-
-        public static Job StartUpdate()
+        // With getTools, the player accepted the license terms of Microsoft for the build tools.
+        public static Job StartUpdate(bool getTools)
         {
             Directory.CreateDirectory(Project.Reports);
             File.WriteAllText(ProgressFile, "Starting...");
-            return new Job(JobKind.Update, "-File \"" + Project.At("tools", "update.ps1") + "\"");
+            return new Job(JobKind.Update, "-File \"" + Project.At("tools", "update.ps1") + "\"" + (getTools ? " -AcceptLicense" : ""));
         }
 
         public static Job StartGame(Settings settings)
@@ -522,7 +485,7 @@ namespace Madden25
         {
             get
             {
-                try { return File.ReadAllText(Kind == JobKind.Tools ? ToolsProgressFile : ProgressFile).Trim(); }
+                try { return File.ReadAllText(ProgressFile).Trim(); }
                 catch (IOException) { return "Working..."; }
             }
         }

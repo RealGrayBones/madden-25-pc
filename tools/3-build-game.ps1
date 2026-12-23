@@ -24,13 +24,24 @@ try {
   $flags = if ($hash -ne $last) { ' --ignore-stamp' } else { '' }
   Invoke-Logged 'game-codegen' "`"$tool`" codegen madden25_manifest.toml --log-level info$flags"
   Set-Content -LiteralPath $marker -Value $hash
-  Invoke-Logged 'game-configure' 'cmake --preset win-amd64'
+  # CMake remembers the paths of the tools and of this folder, so it starts over when one of them changed.
+  $place = "$ToolsUsed $Root $SdkInstall"
+  $placeFile = Join-Path $Root 'out\configured-for.txt'
+  $known = if (Test-Path -LiteralPath $placeFile) { (Get-Content -LiteralPath $placeFile -TotalCount 1) -eq $place }
+           else { $ToolsUsed -eq 'installed' -and -not $HasReadyEngine }  # Builds from before this file was written.
+  $fresh = if ($known) { '' } else { ' --fresh' }
+  # An engine from a release has no Debug files.
+  $only = if ($HasReadyEngine) { ' -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo -DCMAKE_DEFAULT_BUILD_TYPE=RelWithDebInfo' } else { '' }
+  Invoke-Logged 'game-configure' "cmake --preset win-amd64$fresh$only"
+  Set-Content -LiteralPath $placeFile -Value $place
   Invoke-Logged 'game-build' "cmake --build out/build/win-amd64 --config $Config"
 } finally { Pop-Location }
-# Only when the SDK was built with the patches of this project too.
-$patch = Join-Path $Root 'patches\rexglue-v0.15.0.diff'
+if ($ToolsUsed -eq 'portable') {
+  Copy-Item -Path (Join-Path $Runtime '*.dll') -Destination (Join-Path $Root "out\build\win-amd64\$Config") -Force
+}
+# Only when the engine was built with the patches of this project too.
 $applied = Join-Path $Sdk '.git\madden25-applied.diff'
-if ((Test-Path $applied) -and ((Get-FileHash -LiteralPath $patch).Hash -eq (Get-FileHash -LiteralPath $applied).Hash)) {
+if ($HasReadyEngine -or ((Test-Path $applied) -and ((Get-FileHash -LiteralPath $Patch).Hash -eq (Get-FileHash -LiteralPath $applied).Hash))) {
   Set-Content -LiteralPath $BuiltFrom -Value $source
 }
 Write-Host 'Built. Start it with tools\4-boot.ps1' -ForegroundColor Green

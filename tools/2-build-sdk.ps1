@@ -3,6 +3,7 @@
 # user in HKCU\Software\Kitware\CMake\Packages\rexglue. It needs no administrator rights.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
+if ($HasReadyEngine) { Write-Host 'This release has the engine ready to use.'; return }
 if (-not (Test-Path $Python)) { throw 'Run tools\0-get-python.ps1 first.' }
 Initialize-Toolchain
 
@@ -14,7 +15,6 @@ if ($head -ne $SdkCommit) { throw "The SDK is at $head, expected $SdkCommit ($Sd
 
 # Our SDK changes are one diff. The copy that is applied now is kept in sdk\.git, so a newer diff
 # can first take back exactly the old one.
-$patch = Join-Path $Root 'patches\rexglue-v0.15.0.diff'
 $applied = Join-Path $Sdk '.git\madden25-applied.diff'
 $gitApply = "git -C `"$Sdk`" -c core.autocrlf=false apply --whitespace=nowarn"
 $same = (Test-Path $patch) -and (Test-Path $applied) -and

@@ -16,6 +16,9 @@
 # Local builds, the SDK checkout and logs
 /sdk/
 /toolchain/
+/engine/
+/engine.new/
+/release/
 /out/
 /reports/
 /logs/

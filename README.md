@@ -90,16 +90,16 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | Franchise Mode | Works | |
 | Saving | Works | |
 | 720p & 1440p | Works | |
-| 1080p | Experimental | New in 0.2.2 1st beta. If something looks wrong, pick 1440p |
+| 1080p | Experimental | New in 0.2.2. If something looks wrong, pick 1440p |
 | 4K | Experimental | |
 | 30/60 FPS | Works | 60 is the normal choice |
 | 90 and 120 FPS | Experimental | |
 | VSync | Works | The picture can tear when it is off |
 | Keyboard | Works | A few button pictures do not change to keys yet in certain menus |
-| Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 2nd beta |
+| Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 |
 | Discord Rich Presence | Works | |
 | Custom Controller Mapping | Planned | |
-| Ready-made engine download | Planned | For a much faster first setup |
+| Ready-made engine download | Works | New in 0.2.2. The first setup no longer builds the engine |
 | Online play | TBD | H2H is very unlikely |
 | Linux | Not available | The launcher and scripts are made for Windows |
 
@@ -121,33 +121,33 @@ how it went.
 - Windows 10 or 11, 64-bit
 - A graphics card with Direct3D 12
 - An ISO made from your own copy of Madden NFL 25 for Xbox 360 (USA, Europe).
-- These build tools. **Install tools** in the launcher can get them for you:
-  - Git
-  - Visual Studio or its Build Tools, with "Desktop development with C++"
-  - LLVM 22 or newer
-    ([installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe))
+- At least 6 GB of free space
+- An internet connection for the first setup
+
+You do not have to install Visual Studio, Git or LLVM. The launcher downloads the build tools it needs, about
+450 MB, into its own folder. Most of them come from Microsoft, so you accept Microsoft's license terms for them.
+If Visual Studio with C++ and LLVM 22 or newer are already installed, it uses those.
 
 ## Quick start
 
-1. Download **Source code (zip)** from the [newest release](https://github.com/RealGrayBones/madden-25-pc/releases)
-   and unzip it to a short path, such as `D:\Madden25`.
-2. Double-click `Setup.cmd` once. It makes `Madden 25.exe`, the launcher.
+1. Download the file that ends in **`Windows-x64.zip`** from the
+   [newest release](https://github.com/RealGrayBones/madden-25-pc/releases). "Source code" is not the one you want.
+2. Unzip it into a new folder with a short path, such as `D:\Madden25`.
 3. Open `Madden 25.exe` and choose your ISO.
-4. Press **Install tools** if something is missing.
-5. Press **Build and play**.
+4. Press **Get tools and build**. The game starts when it is done.
 
 > [!NOTE]
-> The first build downloads the engine and compiles the game. It takes about 10 minutes on a 24-thread PC and
-> longer on others. You only wait this long once.
+> The first build compiles the game. After the downloads, it takes about 5 minutes on a 24-thread PC and longer on
+> others. You only wait this long once.
 
 ## Updating
 
 Press **Check for updates** in the launcher. Your ISO, saves and settings stay, and the replaced files are kept
-in `backup\`. Some updates rebuild a part of the engine, which takes a few minutes.
+in `backup\`. Some updates build the game again, which takes a few minutes.
 
 To get test versions early, set **Updates** to **Beta** in the launcher's settings. They can have more bugs.
 
-Version 0.1.0 has no update button. Download the newest zip, copy everything inside its folder into your Madden
+Version 0.1.0 has no update button. Download the newest zip, copy everything in it into your Madden
 folder, replace the files and run `Setup.cmd` again.
 
 ## Settings
@@ -217,14 +217,19 @@ Wait 30 seconds before you close it, so it can write a report that helps us find
 Check the refresh rate of your monitor in Windows, under Settings > System > Display > Advanced display. With
 VSync on, the game cannot go above it.
 
-**Windows says that `clang.exe` is for another machine type.**
-You have the LLVM version for ARM PCs, whose file name ends in `woa64.exe`. Uninstall it and use
-[this installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe).
+**Windows says that it protected my PC.**
+This can appear because `Madden 25.exe` has no paid signature. Press **More info** and then
+**Run anyway**. If you would rather not, double-click `Setup.cmd`: it makes the same launcher on your PC from the
+source code in `launcher\`.
 
 **How do I report a problem?**
 Open **Game files** in the launcher and press **Report a problem**. It makes a zip in `reports\` with the logs of
 your last two starts, your settings and your hardware. It has no folder names, saves or game files, and nothing is
 sent by itself. Attach it to an [issue](https://github.com/RealGrayBones/madden-25-pc/issues) and say what happened.
+
+**I use RecompLauncher. How do I report a problem?**
+Open the game's folder, start `Madden 25.exe` there and press **Report a problem** under **Game files**. You do not
+have to choose your ISO again for that.
 
 ## Building by hand
 
@@ -233,11 +238,14 @@ The launcher runs these scripts from `tools\`. You can also run them in PowerShe
 
 | Script | What it does |
 |---|---|
-| `0-get-python.ps1` | Puts a portable Python in `toolchain\`, which the engine build needs |
+| `0-get-python.ps1` | Puts a portable Python in `toolchain\`. The tool download and the engine build need it |
+| `get-tools.py` | Downloads the build tools into `toolchain\build\`. Installs nothing in Windows |
 | `1-check.ps1` | Lists your hardware, tools and ISO. Changes nothing |
-| `2-build-sdk.ps1` | Downloads, patches and builds the ReXGlue SDK in `sdk\`, and registers it with CMake for your user |
+| `2-build-sdk.ps1` | Downloads, patches and builds the ReXGlue SDK in `sdk\`, and registers it with CMake for your user. Needs Git. Does nothing when the release's ready-made engine fits |
 | `3-build-game.ps1` | Recompiles the game from your ISO and builds it |
 | `4-boot.ps1` | Starts the game and saves a log and frame times in `reports\` |
+| `update.ps1` | Does everything that is needed for a build. The launcher runs this one |
+| `make-release.ps1` | Makes the zip for a release, with the engine that step 2 built |
 
 - The changes to the SDK are one file in [`patches/`](patches), with a description of each fix.
 - The generated code and the finished program contain the game's code. Do not upload them or attach them to issues.

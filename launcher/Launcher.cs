@@ -384,8 +384,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         bool checking, known;
         readonly Sheet news = new Sheet();
         Release release;
-        bool updating, asking, canInstall, afterTools;
-        string lastProgress = "";
+        bool updating, asking;
         int checks;
 
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
@@ -778,7 +777,6 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 IsoState foundIso = IsoCheck.Check(path);
                 bool current = false;
                 List<Requirement> found = null;
-                bool winget = Toolchain.CanInstall;
                 try
                 {
                     current = Project.IsUpToDate();
@@ -799,9 +797,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                         iso = foundIso;
                         upToDate = current;
                         tools = found;
-                        canInstall = winget;
                         ShowState();
-                        if (afterTools) { afterTools = false; TellWhatIsMissing(); }
                     });
                 }
                 catch (InvalidOperationException)
@@ -831,15 +827,12 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         void ShowState()
         {
             bool busy = job != null || updating;
-            bool installing = job != null && job.Kind == JobKind.Tools;
-            List<string> missing = new List<string>();
-            if (tools != null) foreach (Requirement tool in tools) if (!tool.Ok) missing.Add(tool.Id);
-            bool ready = IsUsable(iso) && missing.Count == 0;
+            bool ready = IsUsable(iso) && !NeedsTools;
             bool first = !File.Exists(Project.GameExe);
             // Shows a new player what to do.
             if (known && !ready && !guided) { guided = true; if (page == Page.Home) page = Page.Files; }
 
-            if (page == Page.Files || installing) FillSetup();
+            if (page == Page.Files) FillSetup();
             setup.Visible = page == Page.Files;
             settingsPage.Visible = page == Page.Settings;
             news.Visible = page == Page.News;
@@ -854,19 +847,17 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             updates.Enabled = !busy;
             if (hadFocus && !play.Enabled) files.Focus();
             if (updating) { Say("Updating", "UPDATING", "Downloading version " + release.Version + "..."); return; }
-            if (installing) { Say("Installing the tools", "INSTALLING", job.Progress); return; }
             if (busy) { Say(job.Kind == JobKind.Update ? "Building the game" : "Have fun", job.Kind == JobKind.Update ? "BUILDING" : "PLAYING", job.Kind == JobKind.Update ? job.Progress : "The game is running."); return; }
             if (!known) { Say("One moment", "PLAY", "Checking your files..."); return; }
             if (!IsUsable(iso)) { Say("Needs your game", "CHOOSE ISO", "Choose the ISO of your own copy of Madden NFL 25."); return; }
-            if (missing.Count > 0)
+            if (NeedsTools)
             {
-                if (canInstall) Say("Needs " + missing.Count + (missing.Count == 1 ? " tool" : " tools"), "INSTALL TOOLS", "Uses Windows' own installer. By pressing it you accept the licenses of the tools.");
-                else Say("Needs tools", "GET TOOLS", "Use the Get buttons, then come back here.");
+                Say("Ready to build", "GET TOOLS AND BUILD", "By pressing it you accept Microsoft's license terms for the build tools.");
                 return;
             }
             if (!upToDate)
             {
-                if (first) Say("Ready to build", "BUILD AND PLAY", "About 10 minutes on a fast PC, longer on others. Only once.");
+                if (first) Say("Ready to build", "BUILD AND PLAY", "About 5 to 10 minutes on a fast PC, longer on others. Only once.");
                 else Say("An update is ready", "UPDATE AND PLAY", "Takes a few minutes, then the game starts.");
                 return;
             }
@@ -874,6 +865,8 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 Say("Ready to play", "PLAY", "Borderless uses your monitor's size. Pick Fullscreen or Window for 1080p.");
             else Say("Ready to play", "PLAY", iso == IsoState.OtherVersion ? "This is a different version of the game." : settings.Resolution + ", " + settings.FrameRate + " FPS, " + DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))].ToLowerInvariant());
         }
+
+        bool NeedsTools { get { return tools != null && tools.Exists(delegate(Requirement tool) { return !tool.Ok; }); } }
 
         void Say(string head, string button, string text)
         {
@@ -894,7 +887,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 foreach (Requirement tool in tools)
                 {
                     string url = tool.Url;
-                    rows.Add(new RequirementRow(tool, "Get", delegate { Guard(delegate { if (job == null) Process.Start(url); }); }));
+                    rows.Add(new RequirementRow(tool, "License", delegate { Guard(delegate { if (job == null) Process.Start(url); }); }));
                 }
             else if (known)
             {
@@ -1072,39 +1065,10 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         {
             if (job != null || updating || !known) return;
             if (!IsUsable(iso)) { ChooseIso(); return; }
-            if (tools != null && tools.Exists(delegate(Requirement tool) { return !tool.Ok; }))
-            {
-                page = Page.Files;
-                if (canInstall) InstallTools(); else ShowState();
-                return;
-            }
             if (Project.IsGameRunning()) { Problem("The game is already running."); return; }
             settings.Save();
-            if (upToDate) StartGame(); else job = Job.StartUpdate();
+            if (upToDate) StartGame(); else job = Job.StartUpdate(NeedsTools);
             ShowState();
-        }
-
-        void InstallTools()
-        {
-            List<string> ids = new List<string>();
-            foreach (Requirement tool in tools) if (!tool.Ok) ids.Add(tool.Id);
-            try { job = Job.StartTools(ids); }
-            catch (System.ComponentModel.Win32Exception)
-            {
-                Problem("Windows did not get permission, so nothing was installed. Press the button again and choose Yes, or use the Get buttons.");
-                return;
-            }
-            ShowState();
-        }
-
-        void TellWhatIsMissing()
-        {
-            if (tools == null) return;
-            List<string> names = new List<string>();
-            foreach (Requirement tool in tools) if (!tool.Ok) names.Add(tool.Name);
-            if (names.Count > 0)
-                Problem("Still missing: " + string.Join(", ", names.ToArray()) + ".\n\nRestart your PC and open the launcher again. " +
-                        "If it is still missing then, use its Get button. The log is install-tools.log in the reports folder.");
         }
 
         void StartGame()
@@ -1126,8 +1090,6 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 TimeSpan time = DateTime.Now - job.Started;
                 if (job.Kind != JobKind.Game)
                 {
-                    // One tool is done, so its line in the list can change.
-                    if (job.Kind == JobKind.Tools && job.Progress != lastProgress && !checking) { lastProgress = job.Progress; Recheck(); }
                     status.Text = string.Format("{0} {1}:{2:00}", job.Progress, (int)time.TotalMinutes, time.Seconds);
                     progress.Invalidate();
                 }
@@ -1146,13 +1108,6 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         {
             Job done = job;
             job = null;
-            if (done.Kind == JobKind.Tools)
-            {
-                afterTools = true;
-                Recheck();
-                ShowState();
-                return;
-            }
             if (done.Kind == JobKind.Update)
             {
                 if (done.ExitCode == 0)
@@ -1193,8 +1148,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             if (job != null && job.Kind != JobKind.Game && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
-                Problem(job.Kind == JobKind.Tools ? "The tools are still installing. You can close this window when they are done."
-                                                  : "The game is still building. You can close this window when it is done.");
+                Problem("The game is still building. You can close this window when it is done.");
                 return;
             }
             if (updating && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }
