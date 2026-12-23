@@ -1,8 +1,7 @@
 # Madden 25 PC port (static recompilation)
 
 A project that recompiles the Xbox 360 version of Madden NFL 25 into a native Windows program,
-using the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) v0.15.0. Before reporting any bugs please make sure you read the FAQ down below.
-
+using the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) v0.15.0.
 ## You need your own copy of the game
 
 This repository contains no game files and no code generated from the game. You must supply an ISO
