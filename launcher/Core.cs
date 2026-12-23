@@ -79,6 +79,8 @@ namespace Madden25
         public static readonly string[] FrameRates = { "30", "60", "90", "120" };
         public string FrameRate = "60";
         public string Display = "borderless";
+        // Off shows more pictures than the monitor has refreshes, and can tear.
+        public bool VSync = true;
         // Gets test versions too.
         public bool Beta;
         // The version whose news the player has seen, "" for a launcher that did not save it yet.
@@ -125,6 +127,7 @@ namespace Madden25
                     settings.Resolution = Convert.ToString(value);
                 if (saved.TryGetValue("frame_rate", out value) && Array.IndexOf(FrameRates, Convert.ToString(value)) >= 0)
                     settings.FrameRate = Convert.ToString(value);
+                if (saved.TryGetValue("vsync", out value)) settings.VSync = Convert.ToString(value) != "off";
                 if (saved.TryGetValue("updates", out value)) settings.Beta = Convert.ToString(value) == "beta";
                 if (saved.TryGetValue("seen_version", out value)) settings.Seen = Convert.ToString(value);
                 if (saved.TryGetValue("display", out value)) settings.Display = Convert.ToString(value);
@@ -148,6 +151,7 @@ namespace Madden25
             values["resolution"] = Resolution;
             values["display"] = Display;
             values["frame_rate"] = FrameRate;
+            values["vsync"] = VSync ? "on" : "off";
             values["iso"] = Iso;
             values["updates"] = Beta ? "beta" : "normal";
             values["seen_version"] = Seen;
@@ -156,8 +160,10 @@ namespace Madden25
 
         public string ToGameSettings()
         {
-            // The engine draws at whole multiples of 720p. 1080p draws at 1440p and shrinks the picture.
-            int scale = Resolution == "720p" ? 1 : Resolution == "4K" ? 3 : 2;
+            // The engine draws at multiples of 720p.
+            // 1080p is 1.5 times the game's 720p, which has a setting of its own.
+            int scale = Resolution == "4K" ? 3 : Resolution == "1440p" ? 2 : 1;
+            string real = Resolution == "1080p" ? "true" : "false";
             string display = "ui.fullscreen=true,ui.fullscreen_exclusive=false";
             if (Display == "exclusive") display = "ui.fullscreen=true,ui.fullscreen_exclusive=true";
             // Sets the monitor to 1080p. The game still sees the 720p that it was made for.
@@ -171,7 +177,8 @@ namespace Madden25
             if (FrameRate == "30") rate = "fps.rate=30,fps.steps=0,gpu.vblank_rate=0";
             if (FrameRate == "90") rate = "fps.rate=90,fps.steps=90,gpu.vblank_rate=180";
             if (FrameRate == "120") rate = "fps.rate=120,fps.steps=120,gpu.vblank_rate=240";
-            return string.Format("gpu.resolution_scale_x={0},gpu.resolution_scale_y={0},{1},{2}", scale, display, rate);
+            return string.Format("gpu.resolution_scale_x={0},gpu.resolution_scale_y={0},gpu.resolution_scale_three_halves={3},{1},{2}",
+                                 scale, display, rate, real) + ",gpu.host_vsync=" + (VSync ? "true" : "false");
         }
     }
 

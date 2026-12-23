@@ -64,6 +64,7 @@ namespace Madden25
             text.AppendLine("Resolution: " + settings.Resolution);
             text.AppendLine("Display: " + settings.Display);
             text.AppendLine("Frame rate: " + settings.FrameRate);
+            text.AppendLine("VSync: " + (settings.VSync ? "on" : "off"));
             text.AppendLine("Updates: " + (settings.Beta ? "beta" : "normal"));
             return text.ToString();
         }

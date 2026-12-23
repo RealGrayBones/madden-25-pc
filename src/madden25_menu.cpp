@@ -196,6 +196,7 @@ class Menu final : public rex::ui::DialogBase {
     state.edges = edges ? IndexOf(kEdges, edges_.empty() ? (*edges)->GetText() : edges_, 0) : 0;
     state.textures = IndexOf(kTextures, Get("gpu.anisotropic_override"), 1);
     state.frame_rate = FrameRateIndex();
+    state.vsync = GetBool("gpu.host_vsync");
     state.show_fps = Own().show_fps.Get();
     state.vibration = GetBool("hid.vibration");
     state.deadzone = DeadzoneIndex();
@@ -249,6 +250,14 @@ class Menu final : public rex::ui::DialogBase {
       if (HasLauncher()) {
         const std::filesystem::path path = Own().launcher_file.Get();
         file_ = launcher_file::Set(launcher_file::Read(path), "frame_rate", kFrameRateNames[now.frame_rate]);
+        if (!launcher_file::Write(path, file_)) problem_ = "The choice could not be saved.";
+      }
+    }
+    if (now.vsync != before.vsync) {
+      SetBool("gpu.host_vsync", now.vsync != 0);
+      if (HasLauncher()) {
+        const std::filesystem::path path = Own().launcher_file.Get();
+        file_ = launcher_file::Set(launcher_file::Read(path), "vsync", now.vsync != 0 ? "on" : "off");
         if (!launcher_file::Write(path, file_)) problem_ = "The choice could not be saved.";
       }
     }

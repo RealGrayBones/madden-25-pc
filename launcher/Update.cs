@@ -21,7 +21,6 @@ namespace Madden25
     static class Updater
     {
         static string all = "https://api.github.com/repos/RealGrayBones/madden-25-pc/releases?per_page=30";
-        static string latest = "https://api.github.com/repos/RealGrayBones/madden-25-pc/releases/latest";
         static string archive = "https://github.com/RealGrayBones/madden-25-pc/archive/refs/tags/{0}.zip";
         const int MaxSize = 64 * 1024 * 1024;
 
@@ -55,34 +54,42 @@ namespace Madden25
         }
 
         // The newest release, or null when this is the newest. Test versions only if the player wants them.
+        // Its notes have all versions since the installed one, and then the older ones.
         public static Release Find(bool beta)
         {
             JavaScriptSerializer reader = new JavaScriptSerializer();
             reader.MaxJsonLength = MaxSize;
-            string answer = Encoding.UTF8.GetString(Get(beta ? all : latest));
-            List<Dictionary<string, object>> releases = new List<Dictionary<string, object>>();
-            if (beta) releases = reader.Deserialize<List<Dictionary<string, object>>>(answer);
-            else releases.Add(reader.Deserialize<Dictionary<string, object>>(answer));
-
-            Release best = null;
+            string answer = Encoding.UTF8.GetString(Get(all));
+            List<Dictionary<string, object>> releases = reader.Deserialize<List<Dictionary<string, object>>>(answer);
+            Version current = Order(CurrentText);
+            List<Release> newer = new List<Release>();
+            bool any = false;
             foreach (Dictionary<string, object> found in releases)
             {
                 object value;
                 if (found.TryGetValue("draft", out value) && Convert.ToBoolean(value)) continue;
                 string tag = found.TryGetValue("tag_name", out value) ? Convert.ToString(value) : "";
                 Version order = tag.StartsWith("v", StringComparison.Ordinal) ? Order(tag.Substring(1)) : null;
-                if (order == null || !beta && tag.Contains("-") || best != null && order <= Order(best.Version)) continue;
-                best = new Release();
-                best.Version = tag.Substring(1);
-                best.Tag = tag;
-                best.Notes = ToPlainText(found.TryGetValue("body", out value) ? Convert.ToString(value) : "");
+                if (order == null || !beta && tag.Contains("-")) continue;
+                any = true;
+                if (current != null && order <= current) continue;
+                Release one = new Release();
+                one.Version = tag.Substring(1);
+                one.Tag = tag;
+                one.Notes = ToPlainText("# Version " + one.Version + "\n\n" + (found.TryGetValue("body", out value) ? Convert.ToString(value) : ""));
+                newer.Add(one);
             }
-            if (best == null) throw new InvalidDataException("GitHub gave an answer that the launcher does not understand.");
-            Version current = Order(CurrentText);
-            return current == null || Order(best.Version) > current ? best : null;
+            if (!any) throw new InvalidDataException("GitHub gave an answer that the launcher does not understand.");
+            if (newer.Count == 0) return null;
+            newer.Sort(delegate(Release a, Release b) { return Order(b.Version).CompareTo(Order(a.Version)); });
+            List<string> notes = new List<string>();
+            foreach (Release one in newer) notes.Add(one.Notes);
+            notes.Add(InstalledNotes());
+            newer[0].Notes = string.Join("\r\n\r\n\r\n", notes.ToArray()).Trim();
+            return newer[0];
         }
 
-        // What is new in the installed version, or "". The file comes with each release.
+        // What is new in the installed version and was new in the older ones, or "". The file comes with each release.
         public static string InstalledNotes()
         {
             try { return ToPlainText(File.ReadAllText(Project.At("WHATS-NEW.md"))); }
@@ -209,16 +216,22 @@ namespace Madden25
             }
         }
 
+        // Where a version begins, so that it can get a wider gap.
+        const string Mark = "\u0001";
+
         // Release notes are Markdown.
         static string ToPlainText(string text)
         {
             text = text.Replace("\r\n", "\n");
             text = Regex.Replace(text, @"\[([^\]]*)\]\([^)]*\)", "$1");
+            // The names of versions stand out by capitals, because a text box has only one font.
+            text = Regex.Replace(text, @"(?m)^# (Version .*)$", delegate(Match match) { return Mark + match.Groups[1].Value.ToUpperInvariant(); });
             text = Regex.Replace(text, @"(?m)^#+\s*", "");
             text = Regex.Replace(text, @"(?m)^\s*[-*]\s+", "\u2022 ");
             text = Regex.Replace(text, @"(?m)^-{3,}$", "");
             text = text.Replace("**", "").Replace("`", "");
-            return Regex.Replace(text, @"\n{3,}", "\n\n").Trim().Replace("\n", "\r\n");
+            text = Regex.Replace(text, @"\n{3,}", "\n\n");
+            return text.Replace(Mark, "\n").Trim().Replace("\n", "\r\n");
         }
     }
 }

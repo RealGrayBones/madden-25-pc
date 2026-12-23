@@ -13,7 +13,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Madden 25 launcher")]
 [assembly: AssemblyProduct("Madden 25 PC port (unofficial)")]
-[assembly: AssemblyVersion("0.2.1.0")]
+[assembly: AssemblyVersion("0.2.2.0")]
 
 namespace Madden25
 {
@@ -513,6 +513,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             if (known) ShowState();
         }
 
+        static readonly string[] OffOn = { "Off", "On" };
         static readonly string[] Channels = { "Normal", "Beta" };
 
         void ChooseChannel(int channel)
@@ -535,15 +536,15 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
 
         void ShowChoices()
         {
-            // The engine draws at whole multiples of 720p, so 1080p saves nothing.
-            bool same = settings.Resolution == "1080p";
-            more.Text = same ? "1080p is drawn at 1440p, so it runs at the same speed. For more speed, pick 720p."
+            // Its own way of drawing in the engine, patches\README.md, 10.
+            bool isNew = settings.Resolution == "1080p";
+            more.Text = isNew ? "1080p is new and experimental. Expect bugs. If something looks wrong, pick 1440p."
                              : "Press F1 in the game for more: smooth edges, texture detail, controller, sound and Discord.";
-            more.ForeColor = same ? Theme.Accent : Theme.Dim;
+            more.ForeColor = isNew ? Theme.Accent : Theme.Dim;
             string[] chosen =
             {
                 Settings.Presets[settings.Preset], settings.Resolution, DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))],
-                settings.FrameRate, Channels[settings.Beta ? 1 : 0]
+                settings.FrameRate, OffOn[settings.VSync ? 1 : 0], Channels[settings.Beta ? 1 : 0]
             };
             loading = true;
             try
@@ -575,30 +576,34 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             }
             settingsPage.Controls.Add(new SheetTitle("Settings"));
             AddChoices("Preset", 52, Settings.Presets, delegate(int i) { settings.Preset = i; if (i < 3) Chosen(); }, settings.Preset);
-            AddChoices("Resolution", 89, Settings.Resolutions,
+            AddChoices("Resolution", 86, Settings.Resolutions,
                        delegate(int i) { settings.Resolution = Settings.Resolutions[i]; Chosen(); }, Array.IndexOf(Settings.Resolutions, settings.Resolution));
-            AddChoices("Display", 126, DisplayNames,
+            AddChoices("Display", 120, DisplayNames,
                        delegate(int i) { settings.Display = Displays[i]; Chosen(); }, Math.Max(0, Array.IndexOf(Displays, settings.Display)));
-            AddChoices("Frame rate", 163, Settings.FrameRates,
+            AddChoices("Frame rate", 154, Settings.FrameRates,
                        delegate(int i) { settings.FrameRate = Settings.FrameRates[i]; Chosen(); }, Array.IndexOf(Settings.FrameRates, settings.FrameRate));
-            Caption experimental = OnSheet("4K, 90 FPS and 120 FPS are experimental. Expect bugs.", 152, 196, 390, 20, Theme.Accent);
+            Caption experimental = OnSheet("4K, 90 FPS and 120 FPS are experimental. Expect bugs.", 152, 187, 390, 20, Theme.Accent);
             experimental.Font = Theme.Font(12, FontStyle.Regular);
             settingsPage.Controls.Add(experimental);
-            AddChoices("Updates", 220, Channels, ChooseChannel, settings.Beta ? 1 : 0);
-            Caption early = OnSheet("Beta gets test versions early.", 356, 220, 196, 32, Theme.Dim);
+            AddChoices("VSync", 207, OffOn, delegate(int i) { settings.VSync = i == 1; Chosen(); }, settings.VSync ? 1 : 0);
+            Caption tearing = OnSheet("Work in progress. Off ignores your monitor's limit, but can tear.", 356, 207, 196, 32, Theme.Dim);
+            tearing.Font = Theme.Font(12, FontStyle.Regular);
+            settingsPage.Controls.Add(tearing);
+            AddChoices("Updates", 241, Channels, ChooseChannel, settings.Beta ? 1 : 0);
+            Caption early = OnSheet("Beta gets test versions early.", 356, 241, 196, 32, Theme.Dim);
             early.Font = Theme.Font(12, FontStyle.Regular);
             settingsPage.Controls.Add(early);
-            settingsPage.Controls.Add(OnSheet("Launcher", 20, 260, 130, 34, Theme.Text));
-            AddButton(settingsPage, "Choose picture", 152, 260, 124, ChooseBackground);
-            AddButton(settingsPage, "Use the stadium", 282, 260, 128, delegate
+            settingsPage.Controls.Add(OnSheet("Launcher", 20, 276, 130, 34, Theme.Text));
+            AddButton(settingsPage, "Choose picture", 152, 276, 124, ChooseBackground);
+            AddButton(settingsPage, "Use the stadium", 282, 276, 128, delegate
             {
                 // Kept as a copy, so a picture never gets lost.
                 if (File.Exists(Art.BackgroundFile)) { File.Copy(Art.BackgroundFile, Art.BackgroundFile + ".old", true); File.Delete(Art.BackgroundFile); }
                 Redraw();
             });
-            AddButton(settingsPage, "Make a shortcut", 416, 260, 126, delegate { Shortcut.Create(self); status.Text = "The shortcut is on your desktop."; });
+            AddButton(settingsPage, "Make a shortcut", 416, 276, 126, delegate { Shortcut.Create(self); status.Text = "The shortcut is on your desktop."; });
             more.OnSheet = true;
-            more.SetBounds(Theme.Px(20), Theme.Px(304), Theme.Px(522), Theme.Px(28));
+            more.SetBounds(Theme.Px(20), Theme.Px(313), Theme.Px(522), Theme.Px(28));
             more.Font = Theme.Font(12, FontStyle.Regular);
             settingsPage.Controls.Add(more);
             ShowChoices();
@@ -655,7 +660,26 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             {
                 if (at is Button && at.Enabled) ((Button)at).PerformClick();
             }
-            else MoveFocus(at, key);
+            else if (!ScrollNews(at, key)) MoveFocus(at, key);
+            return true;
+        }
+
+        // The first line in view
+        int newsLine;
+
+        // Up and down read on in the news, for a player without a mouse.
+        bool ScrollNews(Control at, Keys key)
+        {
+            if (page != Page.News || at == null || at.Parent != news || key != Keys.Up && key != Keys.Down) return false;
+            TextBox text = news.Controls[1] as TextBox;
+            if (text == null) return false;
+            int last = text.GetLineFromCharIndex(text.TextLength), rows = text.ClientSize.Height / text.Font.Height;
+            newsLine = Math.Max(0, Math.Min(newsLine + (key == Keys.Up ? -3 : 3), last + 1 - rows));
+            // From the end up, so the line becomes the first one in view.
+            text.Select(text.TextLength, 0);
+            text.ScrollToCaret();
+            text.Select(Math.Max(0, text.GetFirstCharIndexFromLine(newsLine)), 0);
+            text.ScrollToCaret();
             return true;
         }
 
@@ -1013,7 +1037,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         {
             string notes = Updater.InstalledNotes();
             if (notes == "") return;
-            FillNews("What's new in " + Updater.CurrentText, notes, false);
+            FillNews("What's new", notes, false);
             page = Page.News;
             ShowState();
             if (Form.ActiveForm == this) news.Controls[2].Focus();
@@ -1022,6 +1046,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         void FillNews(string title, string text, bool canUpdate)
         {
             while (news.Controls.Count > 0) news.Controls[0].Dispose();
+            newsLine = 0;
             news.Controls.Add(new SheetTitle(title));
             TextBox notes = new TextBox();
             notes.Multiline = notes.ReadOnly = true;

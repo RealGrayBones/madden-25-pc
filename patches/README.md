@@ -126,3 +126,27 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
   user played with it at 1440p and 120 FPS and saw no broken crowd.
 - **Files:** `src/gpu/xenos/mip_draw.h`, `d3d12/command_processor.*`, `pipeline/texture/cache.h`,
   `tests/unit/gpu/mip_draw_test.cpp`
+
+## 10. Draw resolution scale of 3/2, real 1080p (experimental)
+- **Why:** the SDK only has whole scales, so 1080p was drawn at 1440p and cost as much.
+- **Change:** `gpu.resolution_scale_three_halves` draws at 1920x1080. Direct3D 12 with host render targets
+  only. A `DrawScale` type replaces the whole numbers. Copies to and from scaled memory have shaders of their
+  own, because spans of 8 pixels do not fit EDRAM tiles of 120x24 samples. A texture tile of 32x32 pixels is
+  stored as 48x48. Sources and how to build the shaders: `src/gpu/xenos/shaders/three_halves`.
+- **Tests:** the compiled copy and load shaders gave the right pixels in 1,312 cases on a software GPU (all
+  sample counts, formats of 8 to 128 bits, odd offsets, 3D). Whole scales use the same shaders as before.
+- **In the game:** one run of three minutes on an RTX 5070 Ti at 120 FPS started, played and closed normally
+  (run-20261223-011942). In two stretches with nearly the same number of draws and vertices a frame took the GPU 7.1 ms at 1080p and
+  8.0 to 8.6 ms at 1440p (run-20261222-172718, a test build with extra checks). An estimate, not a recorded comparison.
+- **Not known:** if every picture is right. Positions of odd guest pixels fall between host
+  pixels at this scale.
+
+## 11. Presents that do not wait for the monitor
+- **Why:** `gpu.vsync=false` also gives the guest 1,000 vertical blanks per second and ignores
+  `gpu.vblank_rate`, which the 90 and 120 FPS modes need.
+- **Change:** `gpu.host_vsync=false` only stops the wait for the monitor when presenting. It can change while the game runs.
+  Without vsync, paints on the UI thread no longer wait for a DXGI vertical blank. That wait held them to the
+  monitor's rate, because the overlay layer always exists. Paints without a new guest frame keep their own limit of 60 per second.
+- **Tests:** the setting, the F1 menu and the launcher on Linux, a syntax check for Windows. Not tested on a
+  slow monitor with Direct3D 12 yet.
+- **Files:** `include/rex/gpu/graphics_system.h`, `src/gpu/xenos/xenos_graphics_driver_base.*`, `src/gpu/xenos/host/presenter.*`

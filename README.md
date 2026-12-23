@@ -20,9 +20,8 @@ This project is not affiliated with or endorsed by Electronic Arts, the NFL, the
    about 10 minutes on a 24 thread PC and longer on others. Later starts are immediate.
 
 **Settings** in the launcher sets the resolution (720p, 1080p, 1440p or 4K), the frame rate and the display mode, and can add
-a desktop shortcut. The presets choose the first two: Low is 720p at 30, Medium 720p at 60 and High 1440p at 60. The launcher works with a mouse, a keyboard or a controller. The engine draws at whole
-multiples of 720p, so 1080p is drawn at 1440p and shrunk, and
-runs at the same speed as 1440p. For more speed, pick 720p. You can use your own background picture. It stays on
+a desktop shortcut. The presets choose the first two: Low is 720p at 30, Medium 720p at 60 and High 1440p at 60. The launcher works with a mouse, a keyboard or a controller. 1080p is new and
+experimental. If something looks wrong, pick 1440p. You can use your own background picture. It stays on
 your PC. When the project files change, it builds again.
 
 **Check for updates** gets the newest finished release from GitHub. Your ISO, saves, settings and the engine
@@ -47,8 +46,9 @@ launcher warns about other versions.
 rate, an FPS counter, controller, keyboard and sound. Use the mouse, or Tab, the arrow keys and Space. Resolution and
 smooth edges need a restart, and the menu has a button for it. The menu does not pause the game.
 
-The frame rate can be 30, 60, 90 or 120, here and in the launcher. 60 is the normal choice. 90, 120
-and the 4K resolution are experimental, so expect bugs. If something looks wrong, go back to 60 and 1440p first.
+The frame rate can be 30, 60, 90 or 120, here and in the launcher. 60 is the normal choice. 90, 120,
+1080p and 4K are experimental, so expect bugs. If something looks wrong, go back to 60 and 1440p first.
+Turn VSync off to go above the refresh rate of your monitor. The picture can tear then. This option is a work in progress.
 
 ## Playing with a keyboard
 
