@@ -31,6 +31,12 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 **Work in progress.** The menus work and games are playable, but expect bugs. See [Status](#status).
 
 <!-- SCREENSHOTS: drag your pictures into this spot in the GitHub editor -->
+<img width="2080" height="1170" alt="02-snow-close-up" src="https://github.com/user-attachments/assets/efb97deb-40e6-4d76-a841-4168897f6220" />
+<img width="2532" height="1424" alt="01-passing-play" src="https://github.com/user-attachments/assets/60cdf38c-ce38-40ab-b429-a18b3af840ca" />
+<img width="2560" height="1440" alt="07-kick-return" src="https://github.com/user-attachments/assets/a8b4a516-1bc3-4fb1-a597-896f117a534f" />
+<img width="2560" height="1440" alt="03-snow-stadium-night" src="https://github.com/user-attachments/assets/4b04e601-aeb8-464e-b9d9-e8fdbd48b53e" />
+<img width="2560" height="1440" alt="06-newton" src="https://github.com/user-attachments/assets/8af492a8-1fc3-48cf-8927-16d78ea13912" />
+<img width="2560" height="1440" alt="09-coin-toss-low" src="https://github.com/user-attachments/assets/d0875344-c414-4746-a2b3-31b4de06de22" />
 
 ## Contents
 
