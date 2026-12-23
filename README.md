@@ -99,6 +99,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 |
 | Discord Rich Presence | Works | |
 | Custom Controller Mapping | Planned | |
+| Recomp Launcher Support | In Progress | Currently waiting on Recomp Launcher to approve the project |
 | Ready-made engine download | Works | New in 0.2.2. The first setup no longer builds the engine |
 | Online play | TBD | H2H is very unlikely |
 | Linux | Not available | The launcher and scripts are made for Windows |
