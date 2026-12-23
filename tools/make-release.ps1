@@ -74,6 +74,7 @@ Write-Zip $zipName 'engine/' {
   if ($name -match '^(bin|lib)/([^/]+)\.(dll|lib)$' -and $debug[$Matches[2]]) { return $false }
   return $true
 } $own
+Remove-Item -LiteralPath $launcher  # It only works at the top of a complete folder.
 Write-Zip "engine-symbols-v$version.zip" '' { param($name) $name -match 'rd\.pdb$' } @{}
 
 if ($Test) {
