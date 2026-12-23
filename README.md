@@ -42,7 +42,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - [Updating](#updating)
 - [Settings](#settings)
 - [Controls](#controls)
-- [Discord and achievements](#discord-and-achievements)
+- [Discord Rich Presence & Achievements](#discord-rich-presence--achievements)
 - [FAQ](#faq)
 - [Building by hand](#building-by-hand)
 - [Credits](#credits)
@@ -52,14 +52,14 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 ### Graphics
 
-- **720/1080p, 1440p and 4K**, drawn at that resolution. 4K is currently experimental
+- **720/1080p, 1440p and 4K**, drawn at that resolution. 1080p and 4K are currently experimental
 - **30/60, 90 or 120 FPS**. Anything above 60 is currently experimental
 - Borderless, fullscreen or a window
 - VSync
 - Smooth edges and sharper textures
 - An FPS counter
 
-### Controls
+### Keyboard and controller
 
 - Play with a keyboard or a controller, and switch at any time
 - The game shows your keyboard keys instead of the Xbox buttons when you use the keyboard
@@ -94,7 +94,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | 4K | Experimental | |
 | 30/60 FPS | Works | 60 is the normal choice |
 | 90 and 120 FPS | Experimental | |
-| VSync | Works | The picture can tear |
+| VSync | Works | The picture can tear when it is off |
 | Keyboard | Works | A few button pictures do not change to keys yet in certain menus |
 | Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 2nd beta |
 | Discord Rich Presence | Works | |
@@ -113,7 +113,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 Average FPS during matches. 120 was selected on the 50-series cards.
 
-**Nobody has tried AMD or Intel GPU's yet.** They may work. If you try one, please open an issue and tell us
+**Nobody has tried AMD or Intel GPUs yet.** They may work. If you try one, please open an issue and tell us
 how it went.
 
 ## Requirements
@@ -156,14 +156,14 @@ The launcher has the main settings. Press **F1** in the game for the rest.
 
 | Preset | Resolution | Frame rate |
 |---|---|---|
-| Low | 720p | 30 |
+| Low | 720p | 60 |
 | Medium | 1080p | 60 |
 | High | 1440p | 60 |
 
 - Resolution and smooth edges need a restart. The F1 menu has a button for it.
 - The F1 menu does not pause the game, so pause first. Use the mouse, or Tab, the arrow keys and Space.
 - Turn VSync off to go above the refresh rate of your monitor. The picture can tear then.
-- If something looks wrong, go back to either 720p and 30fps or 1440p and 60 FPS.
+- If something looks wrong, go back to either 720p or 1440p at 60 FPS.
 
 | Key | What it opens |
 |---|---|
