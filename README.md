@@ -9,6 +9,7 @@ made from a copy that you own. Do not open issues that ask for or link to game f
 
 This project is not affiliated with or endorsed by Electronic Arts, the NFL, the NFLPA or Microsoft.
 
+
 ## Play
 
 1. Download this project to a folder with a short path, such as `D:\Madden25`.
