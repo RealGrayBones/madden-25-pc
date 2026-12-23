@@ -1,62 +1,176 @@
-# Madden 25 PC port (static recompilation)
+<div align="center">
 
-A project that recompiles the Xbox 360 version of Madden NFL 25 into a native Windows program,
-using the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) v0.15.0.
-## You need your own copy of the game
+# Madden 25 PC Port
 
-This repository contains no game files and no code generated from the game. You must supply an ISO
-made from a copy that you own. Do not open issues that ask for or link to game files.
+**Madden NFL 25 (Xbox 360) as a native Windows program. No emulator.**
 
-This project is not affiliated with or endorsed by Electronic Arts, the NFL, the NFLPA or Microsoft.
+<a href="https://github.com/RealGrayBones/madden-25-pc/releases"><img alt="Newest version" src="https://img.shields.io/github/v/release/RealGrayBones/madden-25-pc?include_prereleases&label=version&color=FFC42E"></a>
+<img alt="Windows 10 / 11, x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20%C2%B7%20x64-0078D4">
+<img alt="Direct3D 12" src="https://img.shields.io/badge/graphics-Direct3D%2012-107C10">
+<a href="https://github.com/rexglue/rexglue-sdk"><img alt="Built on ReXGlue SDK" src="https://img.shields.io/badge/built%20on-ReXGlue%20SDK%20v0.15.0-8B5CF6"></a>
+<a href="LICENSE"><img alt="License: GPL-2.0-or-later" src="https://img.shields.io/badge/license-GPL--2.0--or--later-2EA44F"></a>
 
+[Download](https://github.com/RealGrayBones/madden-25-pc/releases) •
+[Quick start](#quick-start) •
+[Features](#features) •
+[Controls](#controls) •
+[FAQ](#faq) •
+[Report a bug](https://github.com/RealGrayBones/madden-25-pc/issues)
 
-## Play
+</div>
 
-1. Download this project to a folder with a short path, such as `D:\Madden25`.
-2. Double-click `Setup.cmd` once. It makes `Madden 25.exe`, the launcher, with the C# compiler that
-   is part of Windows. Use the `.exe` after that.
-3. Choose your ISO in the launcher. **Install tools** then gets the build tools that are missing.
-4. Press **Build and play**. The first build downloads the engine and compiles the game. That takes
-   about 10 minutes on a 24 thread PC and longer on others. Later starts are immediate.
+This project turns the game's Xbox 360 code into a Windows program with static recompilation. It uses the
+[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) and builds the game on your PC, from your own copy.
 
-**Settings** in the launcher sets the resolution (720p, 1080p, 1440p or 4K), the frame rate and the display mode, and can add
-a desktop shortcut. The presets choose the first two: Low is 720p at 30, Medium 720p at 60 and High 1440p at 60. The launcher works with a mouse, a keyboard or a controller. 1080p is new and
-experimental. If something looks wrong, pick 1440p. You can use your own background picture. It stays on
-your PC. When the project files change, it builds again.
+> [!IMPORTANT]
+> **No game files are included**, and no code generated from the game. You need an ISO made from a copy of
+> Madden NFL 25 for Xbox 360 (USA, Europe) that you own. Do not open issues that ask for or link to game files.
+>
+> This project is not affiliated with or endorsed by Electronic Arts, the NFL, the NFLPA or Microsoft.
 
-**Check for updates** gets the newest finished release from GitHub. Your ISO, saves, settings and the engine
-stay, and the replaced files are kept in `backup\`. The launcher also looks for a new release when it opens.
-With **Updates** set to **Beta** in the settings, it offers test versions too. They can have more bugs.
+**Work in progress.** The menus work and games are playable, but expect bugs. See [Status](#status).
 
-Building needs Windows 10 or 11 (64-bit), Git, Visual Studio or its Build Tools with "Desktop
-development with C++", and LLVM 22 or newer. For LLVM, use
-[this installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe).
-Files that end in `woa64.exe` are for ARM PCs and do not work.
+<!-- SCREENSHOTS: drag your pictures into this spot in the GitHub editor -->
 
-Tested only on Windows PCs with NVIDIA graphics cards so far (RTX 2060, 5060 Ti and 5070 Ti). AMD and Intel
-graphics may work, but nobody has tried them. There is no Linux version. The engine supports Linux, but
-the launcher, the scripts and some of the graphics fixes of this project are made for Windows.
+## Contents
 
-The code patches are made for the USA, Europe version, whose `default.xex` has 38,100,992 bytes. The
-launcher warns about other versions.
+- [Features](#features)
+- [Status](#status)
+- [Tested PCs](#tested-pcs)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Updating](#updating)
+- [Settings](#settings)
+- [Controls](#controls)
+- [Discord and achievements](#discord-and-achievements)
+- [FAQ](#faq)
+- [Building by hand](#building-by-hand)
+- [Credits](#credits)
+- [License](#license)
 
-## Options in the game
+## Features
 
-**F1** opens the options in the game: resolution, display mode, smooth edges, texture detail, frame
-rate, an FPS counter, controller, keyboard and sound. Use the mouse, or Tab, the arrow keys and Space. Resolution and
-smooth edges need a restart, and the menu has a button for it. The menu does not pause the game.
+### Graphics
 
-The frame rate can be 30, 60, 90 or 120, here and in the launcher. 60 is the normal choice. 90, 120,
-1080p and 4K are experimental, so expect bugs. If something looks wrong, go back to 60 and 1440p first.
-Turn VSync off to go above the refresh rate of your monitor. The picture can tear then. This option is a work in progress.
+- **720p, 1080p, 1440p and 4K**, drawn at that resolution. 1080p and 4K are experimental
+- **30, 60, 90 or 120 FPS**. 90 and 120 are experimental
+- Borderless, fullscreen or a window
+- VSync on or off (work in progress)
+- Smooth edges and sharper textures
+- An FPS counter
 
-## Playing with a keyboard
+### Controls
 
-The keyboard works right away, and so does a controller. The game shows your keys on the screen after you press
-a key, and the Xbox buttons after you use the controller. **Play with keyboard** in the F1 menu turns the keyboard
-off. The keys follow the official PC versions of Madden where this game has the same controls. A button that is
-set to two keys keeps its Xbox picture. So do the D-pad arrows, and maybe some buttons in parts of the game that
-nobody has checked yet.
+- Play with a keyboard or a controller, and switch at any time
+- The game shows your keyboard keys instead of the Xbox buttons when you use the keyboard
+- Keyboard controls close to the official PC versions of Madden
+- Vibration and stick deadzone settings
+
+### Launcher
+
+- Takes your ISO, gets missing build tools, builds the game and starts it
+- Updates itself and shows what is new
+- Low, Medium and High presets
+- Works with a mouse, a keyboard or a controller
+- **Report a problem** puts your logs into one zip for GitHub
+- Your own background picture
+
+### Extras
+
+- An options menu in the game on **F1**
+- Discord status with the teams, score and quarter
+- The game's own achievements, with popups and a list
+
+## Status
+
+| Feature | Status | Note |
+|---|---|---|
+| Menus and matches | Works | Not every game mode has been checked |
+| Saving | Works | |
+| 720p and 1440p | Works | |
+| 1080p | Experimental | New in 0.2.2. If something looks wrong, pick 1440p |
+| 4K | Experimental | |
+| 30 and 60 FPS | Works | 60 is the normal choice |
+| 90 and 120 FPS | Experimental | |
+| VSync off | Work in progress | The picture can tear |
+| Keyboard | Works | A few button pictures do not change to keys yet |
+| Achievements | Works | Ones for online modes cannot be earned |
+| Discord status | Works | |
+| Changing controller buttons | Planned | |
+| Ready-made engine download | Planned | For a much faster first setup |
+| Online play | Not available | It would need a replacement for EA's servers |
+| Linux | Not available | The launcher and scripts are made for Windows |
+
+## Tested PCs
+
+| Graphics card | Result |
+|---|---|
+| NVIDIA RTX 5070 Ti | 1440p at 60 FPS. About 110 FPS on average with 120 selected |
+| NVIDIA RTX 5060 Ti | Playable, not measured yet |
+| NVIDIA RTX 2060 | About 54 FPS on average at 720p and 38 at 1440p, measured on a 0.2.0 beta |
+
+**Nobody has tried AMD or Intel graphics yet.** They may work. If you try one, please open an issue and tell us
+how it went.
+
+## Requirements
+
+- Windows 10 or 11, 64-bit
+- A graphics card with Direct3D 12
+- An ISO made from your own copy of Madden NFL 25 for Xbox 360 (USA, Europe). The launcher warns you about
+  other versions
+- These build tools. **Install tools** in the launcher can get them for you:
+  - Git
+  - Visual Studio or its Build Tools, with "Desktop development with C++"
+  - LLVM 22 or newer
+    ([installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe))
+
+## Quick start
+
+1. Download **Source code (zip)** from the [newest release](https://github.com/RealGrayBones/madden-25-pc/releases)
+   and unzip it to a short path, such as `D:\Madden25`.
+2. Double-click `Setup.cmd` once. It makes `Madden 25.exe`, the launcher.
+3. Open `Madden 25.exe` and choose your ISO.
+4. Press **Install tools** if something is missing.
+5. Press **Build and play**.
+
+> [!NOTE]
+> The first build downloads the engine and compiles the game. It takes about 10 minutes on a 24-thread PC and
+> longer on others. You only wait this long once.
+
+## Updating
+
+Press **Check for updates** in the launcher. Your ISO, saves and settings stay, and the replaced files are kept
+in `backup\`. Some updates rebuild a part of the engine, which takes a few minutes.
+
+To get test versions early, set **Updates** to **Beta** in the launcher's settings. They can have more bugs.
+
+Version 0.1.0 has no update button. Download the newest zip, copy everything inside its folder into your Madden
+folder, replace the files and run `Setup.cmd` again.
+
+## Settings
+
+The launcher has the main settings. Press **F1** in the game for the rest.
+
+| Preset | Resolution | Frame rate |
+|---|---|---|
+| Low | 720p | 30 |
+| Medium | 720p | 60 |
+| High | 1440p | 60 |
+
+- Resolution and smooth edges need a restart. The F1 menu has a button for it.
+- The F1 menu does not pause the game, so pause first. Use the mouse, or Tab, the arrow keys and Space.
+- Turn VSync off to go above the refresh rate of your monitor. The picture can tear then.
+- If something looks wrong, go back to 1440p and 60 FPS first.
+
+| Key | What it opens |
+|---|---|
+| F1 | Options |
+| F4 | Every setting of the engine. A wrong one can break the picture |
+| F7 | Achievements |
+
+## Controls
+
+A controller works right away. So does the keyboard:
 
 | Key | Xbox button | | Key | Xbox button |
 |---|---|---|---|---|
@@ -68,49 +182,50 @@ nobody has checked yet.
 | Esc | Start | | T or Tab | Back |
 | I J K L | D-pad | | Z, X | Press the left stick, right stick |
 
-Pressing Shift five times quickly can open the Sticky Keys question in
-Windows, which you can turn off there. To change a key, press **F4** and look for the settings that start with
-`hid.keybind`.
+- To change a key, press **F4** and look for the settings that start with `hid.keybind`.
+- A button that is set to two keys keeps its Xbox picture. So do the D-pad arrows.
+- To turn the keyboard off, use **Play with keyboard** in the F1 menu.
+- Pressing Shift five times quickly can open the Sticky Keys question in Windows. You can turn that off there.
 
-## Discord
+## Discord and achievements
 
-While the Discord app runs on the same PC, the game shows as your status: the teams, the score, the
-quarter and the time you have played, or the menu you are in. You can turn it off in the F1 menu. If you
-publish your own version, make an application at
-[discord.com/developers](https://discord.com/developers/applications) and put its ID in
-`src/madden25_discord.cpp`.
+**Discord:** while the Discord app runs on the same PC, your status shows the teams, the score, the quarter and
+your play time, or the menu you are in. You can turn it off in the F1 menu.
 
-## Achievements
-
-The game's own achievements unlock, show a popup and are saved in `user\achievements\`. **F7** shows the list in
-the game. Their names and icons are read from your ISO into `metadata\` and stay on your PC.
-
-`recomplauncher.json` describes the project for [RecompLauncher](https://recomplauncher.com), which reads
-the same saved achievements.
+**Achievements:** the game's own achievements unlock, show a popup and are saved in `user\achievements\`. Their
+names and icons are read from your ISO and stay on your PC.
 
 ## FAQ
 
-**The field is missing, or players are black.** Close the game completely and start it again from the
-launcher. If it comes back, report it as below.
+**Is this an emulator?**
+No. The game's code is translated to C++ and compiled into a Windows program before you play. The ReXGlue SDK
+takes the place of the Xbox 360's system and graphics.
 
-**The game froze.** Wait 30 seconds before you close it. After 10 seconds without a new picture, the game writes
-`freeze.txt` in the newest folder in `reports\`, with what each part of the program was doing. Then report
-it as below.
+**Do you provide the game?**
+No. You need your own copy.
 
-**How do I report a problem?** Open **Game files** in the launcher and press **Report a problem**. It puts the logs of
-your last two starts, your settings and your hardware into one zip in `reports\`, without folder names, saves or
-game files. Nothing is sent by itself. Attach the zip to an issue on GitHub and say what happened.
+**The field is missing, or players are black.**
+Close the game completely and start it again from the launcher. If it comes back, report it.
 
-**Windows says that `clang.exe` is for another machine type.** That is the LLVM version for ARM PCs.
-Uninstall it and use
+**The game froze.**
+Wait 30 seconds before you close it, so it can write a report that helps us find the cause. Then report it.
+
+**The game stays at 60 FPS with 120 selected.**
+Check the refresh rate of your monitor in Windows, under Settings > System > Display > Advanced display. With
+VSync on, the game cannot go above it.
+
+**Windows says that `clang.exe` is for another machine type.**
+You have the LLVM version for ARM PCs, whose file name ends in `woa64.exe`. Uninstall it and use
 [this installer](https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe).
 
-**How do I close the green settings window?** Press **F4**. It lists every setting of the engine, and a
-wrong one can break the picture. Use **F1** for the normal options.
+**How do I report a problem?**
+Open **Game files** in the launcher and press **Report a problem**. It makes a zip in `reports\` with the logs of
+your last two starts, your settings and your hardware. It has no folder names, saves or game files, and nothing is
+sent by itself. Attach it to an [issue](https://github.com/RealGrayBones/madden-25-pc/issues) and say what happened.
 
-## Scripts
+## Building by hand
 
-The launcher runs these from `tools\`. Each one also works in PowerShell with
+The launcher runs these scripts from `tools\`. You can also run them in PowerShell with
 `powershell -ExecutionPolicy Bypass -File`.
 
 | Script | What it does |
@@ -121,10 +236,22 @@ The launcher runs these from `tools\`. Each one also works in PowerShell with
 | `3-build-game.ps1` | Recompiles the game from your ISO and builds it |
 | `4-boot.ps1` | Starts the game and saves a log and frame times in `reports\` |
 
+- The changes to the SDK are one file in [`patches/`](patches), with a description of each fix.
+- The generated code and the finished program contain the game's code. Do not upload them or attach them to issues.
+- If you publish your own version, make a Discord application at
+  [discord.com/developers](https://discord.com/developers/applications) and put its ID in
+  `src/madden25_discord.cpp`.
+- `recomplauncher.json` describes the project for [RecompLauncher](https://recomplauncher.com).
+
+## Credits
+
+- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), the recompiler and engine that this port is built on
+- [Xenia](https://github.com/xenia-canary/xenia-canary), whose graphics shaders the engine uses
+- [SDL](https://github.com/libsdl-org/SDL) and [Dear ImGui](https://github.com/ocornut/imgui)
+- The Anton font, for the launcher's big letters
+- Everyone who tests the game and sends reports
+
 ## License
 
-The launcher's big letters are outlines of the Anton font, under the SIL Open Font License
-(`launcher/Anton-OFL.txt`).
-
-GPL-2.0-or-later, see [LICENSE](LICENSE). The changes in `patches/` apply to the ReXGlue SDK and are
-offered under the SDK's own BSD 3-Clause license.
+GPL-2.0-or-later, see [LICENSE](LICENSE). The changes in `patches/` apply to the ReXGlue SDK and are offered under
+the SDK's own BSD 3-Clause license. The Anton font is under the SIL Open Font License (`launcher/Anton-OFL.txt`).
