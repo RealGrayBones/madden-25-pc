@@ -52,10 +52,10 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 ### Graphics
 
-- **720p, 1080p, 1440p and 4K**, drawn at that resolution. 1080p and 4K are experimental
-- **30, 60, 90 or 120 FPS**. 90 and 120 are experimental
+- **720/1080p, 1440p and 4K**, drawn at that resolution. 4K is currently experimental
+- **30/60, 90 or 120 FPS**. Anything above 60 is currently experimental
 - Borderless, fullscreen or a window
-- VSync on or off (work in progress)
+- VSync
 - Smooth edges and sharper textures
 - An FPS counter
 
@@ -85,39 +85,42 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 | Feature | Status | Note |
 |---|---|---|
-| Menus and matches | Works | Not every game mode has been checked |
+| Menus | Works | |
+| Play Now | Works | |
+| Franchise Mode | Works | |
 | Saving | Works | |
-| 720p and 1440p | Works | |
-| 1080p | Experimental | New in 0.2.2. If something looks wrong, pick 1440p |
+| 720p & 1440p | Works | |
+| 1080p | Experimental | New in 0.2.2 1st beta. If something looks wrong, pick 1440p |
 | 4K | Experimental | |
-| 30 and 60 FPS | Works | 60 is the normal choice |
+| 30/60 FPS | Works | 60 is the normal choice |
 | 90 and 120 FPS | Experimental | |
-| VSync off | Work in progress | The picture can tear |
-| Keyboard | Works | A few button pictures do not change to keys yet |
-| Achievements | Works | Ones for online modes cannot be earned |
-| Discord status | Works | |
-| Changing controller buttons | Planned | |
+| VSync | Works | The picture can tear |
+| Keyboard | Works | A few button pictures do not change to keys yet in certain menus |
+| Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 2nd beta |
+| Discord Rich Presence | Works | |
+| Custom Controller Mapping | Planned | |
 | Ready-made engine download | Planned | For a much faster first setup |
-| Online play | Not available | It would need a replacement for EA's servers |
+| Online play | TBD | H2H is very unlikely, would see if creating a offline ultimate team could work |
 | Linux | Not available | The launcher and scripts are made for Windows |
 
 ## Tested PCs
 
-| Graphics card | Result |
-|---|---|
-| NVIDIA RTX 5070 Ti | 1440p at 60 FPS. About 110 FPS on average with 120 selected |
-| NVIDIA RTX 5060 Ti | About 98 FPS on average at 1080p |
-| NVIDIA RTX 2060 | About 54 FPS on average at 720p and 38 at 1440p, measured on a 0.2.0 beta |
+| Graphics card | 1080p | 1440p |
+|---|---|---|
+| NVIDIA RTX 5070 Ti | About 109 FPS | About 104 FPS |
+| NVIDIA RTX 5060 Ti | About 98 FPS | About 57 FPS (limited by a 60 Hz monitor) |
+| NVIDIA RTX 2060 | Not measured yet | About 38 FPS (on a 0.2.0 beta) |
 
-**Nobody has tried AMD or Intel graphics yet.** They may work. If you try one, please open an issue and tell us
+Average FPS during matches. 120 was selected on the 50-series cards.
+
+**Nobody has tried AMD or Intel GPU's yet.** They may work. If you try one, please open an issue and tell us
 how it went.
 
 ## Requirements
 
 - Windows 10 or 11, 64-bit
 - A graphics card with Direct3D 12
-- An ISO made from your own copy of Madden NFL 25 for Xbox 360 (USA, Europe). The launcher warns you about
-  other versions
+- An ISO made from your own copy of Madden NFL 25 for Xbox 360 (USA, Europe).
 - These build tools. **Install tools** in the launcher can get them for you:
   - Git
   - Visual Studio or its Build Tools, with "Desktop development with C++"
@@ -154,13 +157,13 @@ The launcher has the main settings. Press **F1** in the game for the rest.
 | Preset | Resolution | Frame rate |
 |---|---|---|
 | Low | 720p | 30 |
-| Medium | 720p | 60 |
+| Medium | 1080p | 60 |
 | High | 1440p | 60 |
 
 - Resolution and smooth edges need a restart. The F1 menu has a button for it.
 - The F1 menu does not pause the game, so pause first. Use the mouse, or Tab, the arrow keys and Space.
 - Turn VSync off to go above the refresh rate of your monitor. The picture can tear then.
-- If something looks wrong, go back to 1440p and 60 FPS first.
+- If something looks wrong, go back to either 720p and 30fps or 1440p and 60 FPS.
 
 | Key | What it opens |
 |---|---|
@@ -187,7 +190,7 @@ A controller works right away. So does the keyboard:
 - To turn the keyboard off, use **Play with keyboard** in the F1 menu.
 - Pressing Shift five times quickly can open the Sticky Keys question in Windows. You can turn that off there.
 
-## Discord and achievements
+## Discord Rich Presence & Achievements
 
 **Discord:** while the Discord app runs on the same PC, your status shows the teams, the score, the quarter and
 your play time, or the menu you are in. You can turn it off in the F1 menu.
