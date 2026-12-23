@@ -83,7 +83,7 @@ class View {
       Note("90 and 120 are experimental. Expect bugs.", state.frame_rate > 1 ? kAccent : kDim);
       Row("VSync", state.vsync, {"Off", "On"});
       ImGui::SameLine();
-      Note("WIP. Off can tear", state.vsync == 0 ? kAccent : kDim);
+      Note("Off: faster, but can tear", state.vsync == 0 ? kAccent : kDim);
       Row("Show FPS", state.show_fps, {"Off", "On"});
       Heading("Controls");
       Row("Vibration", state.vibration, {"Off", "On"});

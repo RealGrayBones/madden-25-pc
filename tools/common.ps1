@@ -28,8 +28,34 @@ function Get-IsoPath {
 # The names, descriptions and icons of the achievements, read from the player's own copy. The engine
 # ignores an achievement that is not in this list, so the game needs it to record any.
 $Metadata = Join-Path $Root 'metadata'
+# These cannot be earned here, so they are left out and a player can get all of the others.
+$Unavailable = @(
+  147,                                                              # Kinect
+  176, 177, 180, 181,                                               # Madden Share
+  188, 198, 202,                                                    # Online ranked games
+  203, 205, 206, 207, 208, 213, 214, 215, 224, 228, 229, 230        # Ultimate Team, which needs EA's servers
+)
+function Remove-UnavailableAchievements([string]$Path) {
+  $text = [IO.File]::ReadAllText($Path)
+  # The first part is the head of the file, and each other part is one achievement.
+  $parts = [regex]::Split($text, '(?m)^(?=\[\[achievements\]\])')
+  $kept = @($parts | Where-Object { -not ($_ -match '(?m)^id\s*=\s*(\d+)\s*$' -and $Unavailable -contains [int]$Matches[1]) })
+  if ($kept.Count -eq $parts.Count) { return }
+  # Written next to it first, so the list is never half there.
+  $new = "$Path.new"
+  $text = ($kept -join '') -replace '(?m)^# \d+ achievements', "# $($kept.Count - 1) achievements"
+  [IO.File]::WriteAllText($new, $text)
+  Move-Item -LiteralPath $new -Destination $Path -Force
+}
+
 function Update-Achievements {
-  if (Test-Path -LiteralPath (Join-Path $Metadata 'achievements.toml')) { return }
+  $list = Join-Path $Metadata 'achievements.toml'
+  if (-not (Test-Path -LiteralPath $list)) { New-Achievements }
+  try { if (Test-Path -LiteralPath $list) { Remove-UnavailableAchievements $list } }
+  catch { Write-Host "The list of achievements stays as it is: $_" }
+}
+
+function New-Achievements {
   $tool = Join-Path $SdkInstall 'bin\rexglue.exe'
   if (-not (Test-Path -LiteralPath $tool)) { return }
   Push-Location $Root

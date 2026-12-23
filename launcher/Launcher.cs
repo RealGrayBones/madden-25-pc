@@ -586,7 +586,7 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             experimental.Font = Theme.Font(12, FontStyle.Regular);
             settingsPage.Controls.Add(experimental);
             AddChoices("VSync", 207, OffOn, delegate(int i) { settings.VSync = i == 1; Chosen(); }, settings.VSync ? 1 : 0);
-            Caption tearing = OnSheet("Work in progress. Off ignores your monitor's limit, but can tear.", 356, 207, 196, 32, Theme.Dim);
+            Caption tearing = OnSheet("Off ignores your monitor's limit, but the picture can tear.", 356, 207, 196, 32, Theme.Dim);
             tearing.Font = Theme.Font(12, FontStyle.Regular);
             settingsPage.Controls.Add(tearing);
             AddChoices("Updates", 241, Channels, ChooseChannel, settings.Beta ? 1 : 0);
@@ -928,7 +928,8 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             status.Text = "Making the report...";
             string more = "Monitor: " + Screen.FromControl(this).Bounds.Width + "x" + Screen.FromControl(this).Bounds.Height + "\r\n" +
                           "Disc image: " + iso + "\r\nGame built: " + (upToDate ? "yes, up to date" : File.Exists(Project.GameExe) ? "yes, an older one" : "no") + "\r\n";
-            Settings now = settings;
+            // The F1 menu can have changed the file while the game runs.
+            Settings now = Settings.Load();
             InBackground(delegate { return Report.Make(now, more); }, delegate(object path, Exception error)
             {
                 reporting = false;

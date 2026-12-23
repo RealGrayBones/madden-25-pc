@@ -33,8 +33,9 @@ if ($Action -eq 'build') {
 }
 
 # The same settings as Settings.ToGameSettings in launcher\Core.cs.
-$scale = @{ '720p' = 1; '1080p' = 2; '1440p' = 2; '4K' = 3 }[$Resolution]
-$set = "gpu.resolution_scale_x=$scale,gpu.resolution_scale_y=$scale"
+$scale = @{ '720p' = 1; '1080p' = 1; '1440p' = 2; '4K' = 3 }[$Resolution]
+$real = if ($Resolution -eq '1080p') { 'true' } else { 'false' }  # 1.5 times 720p has a setting of its own
+$set = "gpu.resolution_scale_x=$scale,gpu.resolution_scale_y=$scale,gpu.resolution_scale_three_halves=$real"
 if ($Display -eq 'window') {
   $size = if ($Resolution -eq '720p') { 1280, 720 } else { 1920, 1080 }
   $set += ",ui.fullscreen=false,ui.window_width=$($size[0]),ui.window_height=$($size[1])"

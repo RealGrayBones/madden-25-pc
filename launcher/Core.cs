@@ -87,8 +87,8 @@ namespace Madden25
         public string Seen = "";
 
         public static readonly string[] Presets = { "Low", "Medium", "High", "Custom" };
-        static readonly string[] PresetResolutions = { "720p", "720p", "1440p" };
-        static readonly string[] PresetRates = { "30", "60", "60" };
+        static readonly string[] PresetResolutions = { "720p", "1080p", "1440p" };
+        static readonly string[] PresetRates = { "60", "60", "60" };
 
         // The preset that the choices match. Setting it makes the choices, except for "Custom".
         public int Preset

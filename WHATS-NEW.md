@@ -1,3 +1,15 @@
+# Version 0.2.2-beta.2
+
+## Changed
+
+- **Presets**: Medium is now 1080p at 60 FPS and Low is 720p at 60 FPS. Your own settings stay as they are. If Low is too slow, pick 30 FPS yourself
+- **Achievements**: the 20 that need online modes or a Kinect are gone from the list, so you can get all of the other 21
+- VSync off is no longer marked as a work in progress. It worked on a 60 Hz monitor
+
+## Fixed
+
+- **Report a problem** could show old settings when the game was still running
+
 # Version 0.2.2-beta.1
 
 ## New
