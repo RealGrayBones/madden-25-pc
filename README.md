@@ -106,7 +106,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | Graphics card | Result |
 |---|---|
 | NVIDIA RTX 5070 Ti | 1440p at 60 FPS. About 110 FPS on average with 120 selected |
-| NVIDIA RTX 5060 Ti | Playable, not measured yet |
+| NVIDIA RTX 5060 Ti | About 98 FPS on average at 1080p |
 | NVIDIA RTX 2060 | About 54 FPS on average at 720p and 38 at 1440p, measured on a 0.2.0 beta |
 
 **Nobody has tried AMD or Intel graphics yet.** They may work. If you try one, please open an issue and tell us
