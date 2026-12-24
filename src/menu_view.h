@@ -71,10 +71,7 @@ class View {
       if (state.resolution >= 0) {
         Row("Resolution", state.resolution, {"720p", "1080p", "1440p", "4K"});
         ImGui::SetCursorPosX(330 * s_);
-        if (state.resolution == 1)
-          Note("1080p is new and experimental. Expect bugs.", kAccent);
-        else
-          Note("4K is experimental. Expect bugs.", state.resolution == 3 ? kAccent : kDim);
+        Note("4K is experimental. Expect bugs.", state.resolution == 3 ? kAccent : kDim);
       }
       Row("Display", state.display, {"Borderless", "Fullscreen", "Window"});
       Row("Smooth edges", state.edges, {"Off", "On", "Strong"});

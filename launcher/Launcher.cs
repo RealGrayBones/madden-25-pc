@@ -536,13 +536,10 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
 
         void ShowChoices()
         {
-            // Its own way of drawing in the engine, patches\README.md, 10.
-            bool isNew = settings.Resolution == "1080p";
             string faster = settings.FasterChoice();
             more.Text = faster != null ? "Your monitor is " + Settings.MonitorHeight() + "p. " + settings.Resolution + " looks a bit sharper on it, but " + faster + " runs faster."
-                             : isNew ? "1080p is experimental. If something looks wrong, pick 720p or 1440p."
                              : "Press F1 in the game for more: smooth edges, texture detail, controller, sound and Discord.";
-            more.ForeColor = isNew || faster != null ? Theme.Accent : Theme.Dim;
+            more.ForeColor = faster != null ? Theme.Accent : Theme.Dim;
             string[] chosen =
             {
                 Settings.Presets[settings.Preset], settings.Resolution, DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))],

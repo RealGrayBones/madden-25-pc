@@ -99,7 +99,7 @@
     {
       "id": "resolution",
       "label": "Resolution",
-      "help": "What the game draws at. 1440p looks sharper and needs a stronger graphics card. If something looks wrong at 1080p, try 720p or 1440p. 4K is experimental.",
+      "help": "What the game draws at. 1440p looks sharper and needs a stronger graphics card. 4K is experimental.",
       "choices": [
         {
           "label": "720p",

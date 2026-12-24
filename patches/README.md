@@ -127,7 +127,7 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Files:** `src/gpu/xenos/mip_draw.h`, `d3d12/command_processor.*`, `pipeline/texture/cache.h`,
   `tests/unit/gpu/mip_draw_test.cpp`
 
-## 10. Draw resolution scale of 3/2, real 1080p (experimental)
+## 10. Draw resolution scale of 3/2, real 1080p
 - **Why:** the SDK only has whole scales, so 1080p was drawn at 1440p and cost as much.
 - **Change:** `gpu.resolution_scale_three_halves` draws at 1920x1080. Direct3D 12 with host render targets
   only. A `DrawScale` type replaces the whole numbers. Copies to and from scaled memory have shaders of their

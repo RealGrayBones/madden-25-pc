@@ -61,7 +61,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 ### Graphics
 
-- **720/1080p, 1440p and 4K**, drawn at that resolution. 1080p and 4K are currently experimental
+- **720/1080p, 1440p and 4K**, drawn at that resolution. 4K is currently experimental
 - **30/60, 90 or 120 FPS**. Anything above 60 is currently experimental
 - Borderless, fullscreen or a window
 - VSync
@@ -99,8 +99,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | Play Now | Works | |
 | Franchise Mode | Works | |
 | Saving | Works | |
-| 720p & 1440p | Works | |
-| 1080p | Experimental | New in 0.2.2. If something looks wrong, pick 1440p |
+| 720p, 1080p & 1440p | Works | |
 | 4K | Experimental | |
 | 30/60 FPS | Works | 60 is the normal choice |
 | 90 and 120 FPS | Experimental | |
@@ -177,7 +176,7 @@ The launcher has the main settings. Press **F1** in the game for the rest.
 - Resolution and smooth edges need a restart. The F1 menu has a button for it.
 - The F1 menu does not pause the game, so pause first. Use the mouse, or Tab, the arrow keys and Space.
 - Turn VSync off to go above the refresh rate of your monitor. The picture can tear then.
-- If something looks wrong, go back to either 720p or 1440p at 60 FPS.
+- If something looks wrong, go back to 720p, 1080p or 1440p at 60 FPS.
 
 | Key | What it opens |
 |---|---|
