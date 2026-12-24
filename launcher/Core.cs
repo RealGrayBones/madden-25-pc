@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 
 namespace Madden25
 {
@@ -119,11 +120,30 @@ namespace Madden25
         }
         public string Iso = "";
 
+        // The lines that the monitor can show of the game, which is 16:9.
+        public static int MonitorHeight()
+        {
+            System.Drawing.Size size = Screen.PrimaryScreen.Bounds.Size;
+            return Math.Min(size.Height, size.Width * 9 / 16);
+        }
+
+        // Such as 1080 for "1080p"
+        static int Lines(string resolution) { return resolution == "4K" ? 2160 : int.Parse(resolution.TrimEnd('p')); }
+
+        // For a player who draws more than the monitor can show, or null. 1080p is the least that it suggests.
+        public string FasterChoice()
+        {
+            int monitor = MonitorHeight();
+            string best = monitor >= 1440 ? "1440p" : "1080p";
+            return Lines(Resolution) > Math.Max(monitor, 1080) && Lines(Resolution) > Lines(best) ? best : null;
+        }
+
         static string FilePath { get { return Project.At("launcher.json"); } }
 
         public static Settings Load()
         {
             Settings settings = new Settings();
+            settings.Resolution = MonitorHeight() < 1440 ? "1080p" : "1440p";
             // There is no older version to tell a new player about.
             if (!File.Exists(FilePath)) settings.Seen = Updater.CurrentText;
             try

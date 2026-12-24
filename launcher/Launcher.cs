@@ -538,9 +538,11 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         {
             // Its own way of drawing in the engine, patches\README.md, 10.
             bool isNew = settings.Resolution == "1080p";
-            more.Text = isNew ? "1080p is new and experimental. Expect bugs. If something looks wrong, pick 1440p."
+            string faster = settings.FasterChoice();
+            more.Text = faster != null ? "Your monitor is " + Settings.MonitorHeight() + "p. " + settings.Resolution + " looks a bit sharper on it, but " + faster + " runs faster."
+                             : isNew ? "1080p is experimental. If something looks wrong, pick 720p or 1440p."
                              : "Press F1 in the game for more: smooth edges, texture detail, controller, sound and Discord.";
-            more.ForeColor = isNew ? Theme.Accent : Theme.Dim;
+            more.ForeColor = isNew || faster != null ? Theme.Accent : Theme.Dim;
             string[] chosen =
             {
                 Settings.Presets[settings.Preset], settings.Resolution, DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))],
@@ -865,6 +867,8 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             }
             if (settings.Resolution == "1080p" && settings.Display == "borderless" && Screen.FromControl(this).Bounds.Height > 1080)
                 Say("Ready to play", "PLAY", "Borderless uses your monitor's size. Pick Fullscreen or Window for 1080p.");
+            else if (settings.FasterChoice() != null && iso != IsoState.OtherVersion)
+                Say("Ready to play", "PLAY", "You draw at " + settings.Resolution + ", but your monitor is " + Settings.MonitorHeight() + "p. Pick " + settings.FasterChoice() + " in Settings for more speed.");
             else Say("Ready to play", "PLAY", iso == IsoState.OtherVersion ? "This is a different version of the game." : settings.Resolution + ", " + settings.FrameRate + " FPS, " + DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))].ToLowerInvariant());
         }
 

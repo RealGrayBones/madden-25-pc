@@ -172,6 +172,8 @@ The launcher has the main settings. Press **F1** in the game for the rest.
 | Medium | 1080p | 60 |
 | High | 1440p | 60 |
 
+- The launcher starts at 1080p on a 1080p monitor and at 1440p on a bigger one. A resolution above your monitor's is
+  slower and only looks a bit sharper.
 - Resolution and smooth edges need a restart. The F1 menu has a button for it.
 - The F1 menu does not pause the game, so pause first. Use the mouse, or Tab, the arrow keys and Space.
 - Turn VSync off to go above the refresh rate of your monitor. The picture can tear then.

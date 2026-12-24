@@ -1,3 +1,12 @@
+# Version 0.2.3
+
+A small update for 0.2.2.
+
+## Changed
+
+- The launcher starts at 1080p on a 1080p monitor. It used to start everyone at 1440p, which is slower and more than such a monitor can show
+- If you draw at more than your monitor can show, the launcher tells you what runs faster. Your own settings stay as they are
+
 # Version 0.2.2
 
 ## New
