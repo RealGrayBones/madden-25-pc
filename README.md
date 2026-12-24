@@ -124,7 +124,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 Average FPS during matches. 120 was selected on the 50-series cards.
 
-**Nobody has tried AMD or Intel GPUs yet.** They may work. If you try one, please open an issue and tell us
+**Nobody has tried AMD or Intel GPUs yet.** They may work. If you try one, please open an issue or join the discord and tell us
 how it went.
 
 ## Requirements
