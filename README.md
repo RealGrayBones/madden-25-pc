@@ -120,6 +120,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 |---|---|---|
 | NVIDIA RTX 5070 Ti | About 109 FPS | About 104 FPS |
 | NVIDIA RTX 5060 Ti | About 98 FPS | About 57 FPS (limited by a 60 Hz monitor) |
+| NVIDIA RTX 4070 Laptop | Not tested | About 54 FPS |
 | NVIDIA RTX 2060 | About 62 FPS | About 38 FPS (on a 0.2.0 beta) |
 
 Average FPS during matches. 120 was selected on the 50-series cards.
