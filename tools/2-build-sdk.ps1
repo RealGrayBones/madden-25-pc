@@ -33,7 +33,8 @@ if (-not $same) {
 Push-Location $Sdk
 try {
   $pythonPath = $Python.Replace('\', '/')
-  Invoke-Logged 'sdk-configure' "cmake --preset win-amd64 -DREXGLUE_BUILD_TESTS=OFF `"-DPYTHON_EXECUTABLE=$pythonPath`""
+  $fresh = if (Test-ConfiguredElsewhere $Sdk) { ' --fresh' } else { '' }
+  Invoke-Logged 'sdk-configure' "cmake --preset win-amd64$fresh -DREXGLUE_BUILD_TESTS=OFF `"-DPYTHON_EXECUTABLE=$pythonPath`""
   Invoke-Logged 'sdk-build' 'cmake --build out/build/win-amd64 --target install'
 } finally { Pop-Location }
 Invoke-Logged 'sdk-version' "`"$SdkInstall\bin\rexglue.exe`" --version"

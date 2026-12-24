@@ -151,6 +151,14 @@ function Initialize-InstalledTools {
   Write-Host "Using $chosen"
 }
 
+# CMake stops when its folder was moved, because it remembers the full path. It has to start over then.
+function Test-ConfiguredElsewhere([string]$Folder) {
+  $cache = Join-Path $Folder 'out\build\win-amd64\CMakeCache.txt'
+  if (-not (Test-Path -LiteralPath $cache)) { return $false }
+  $line = Select-String -LiteralPath $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$' | Select-Object -First 1
+  return $line -and $line.Matches[0].Groups[1].Value.Trim() -ne $Folder.Replace('\', '/').TrimEnd('/')
+}
+
 function Invoke-Logged([string]$Name, [string]$Command) {
   $log = Join-Path $Reports "$Name.log"
   Write-Host "[$Name] running, log: $log"

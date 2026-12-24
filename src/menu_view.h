@@ -23,6 +23,7 @@ struct State {
   int keyboard = 0;
   int sound = 1;
   int background_sound = 1;
+  int achievement_sound = 1;
   int discord = -1;  // Off, on. -1 hides it.
   bool operator==(const State&) const = default;
 };
@@ -53,7 +54,7 @@ class View {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6 * s_);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {16 * s_, 8 * s_});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8 * s_, 8 * s_});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8 * s_, 6 * s_});
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.035f, 0.045f, 0.07f, 0.96f));
     ImGui::PushStyleColor(ImGuiCol_Text, kText);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, kText);
@@ -92,6 +93,7 @@ class View {
       Heading("Sound");
       Row("Game sound", state.sound, {"Off", "On"});
       Row("Sound in background", state.background_sound, {"Off", "On"});
+      Row("Achievement sound", state.achievement_sound, {"Off", "On"});
       if (state.discord >= 0) {
         Heading("Discord");
         Row("Show as status", state.discord, {"Off", "On"});

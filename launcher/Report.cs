@@ -14,7 +14,7 @@ namespace Madden25
     {
         public const string IssuePage = "https://github.com/RealGrayBones/madden-25-pc/issues/new";
         // Of a longer file the start and the end are kept.
-        const int KeptStart = 1024 * 1024, KeptEnd = 7 * 1024 * 1024;
+        const int KeptStart = 24 * 1024 * 1024, KeptEnd = 24 * 1024 * 1024;
         static readonly string[] RunFiles = { "madden25_001.log", "freeze.txt", "exit.txt", "arguments.txt", "frames.csv", "frames.csv.info" };
 
         // Returns the path of the zip.

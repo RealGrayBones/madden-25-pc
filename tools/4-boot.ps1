@@ -27,6 +27,12 @@ if ($Play -and -not (Test-Path (Join-Path $recordings "$Play\input.replay"))) { 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $run = Join-Path $Reports "run-$stamp"
 New-Item -ItemType Directory -Force -Path $run | Out-Null
+# Frame times take about 70 MB an hour, so only the last 10 runs keep theirs. The logs are small and stay.
+# Whoever publishes releases has a release folder and keeps everything.
+if (-not (Test-Path -LiteralPath (Join-Path $Root 'release'))) {
+  Get-ChildItem -LiteralPath $Reports -Directory -Filter 'run-*' | Sort-Object Name -Descending | Select-Object -Skip 10 |
+    ForEach-Object { Remove-Item -LiteralPath (Join-Path $_.FullName 'frames.csv') -Force -ErrorAction SilentlyContinue }
+}
 $replay = @()
 if ($Record) {
   $folder = Join-Path $recordings $Record

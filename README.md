@@ -8,6 +8,7 @@
 <img alt="Windows 10 / 11, x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20%C2%B7%20x64-0078D4">
 <img alt="Direct3D 12" src="https://img.shields.io/badge/graphics-Direct3D%2012-107C10">
 <a href="https://github.com/rexglue/rexglue-sdk"><img alt="Built on ReXGlue SDK" src="https://img.shields.io/badge/built%20on-ReXGlue%20SDK%20v0.15.0-8B5CF6"></a>
+<a href="https://discord.gg/C85HmfAYMU"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white"></a>
 <a href="LICENSE"><img alt="License: GPL-2.0-or-later" src="https://img.shields.io/badge/license-GPL--2.0--or--later-2EA44F"></a>
 
 [Download](https://github.com/RealGrayBones/madden-25-pc/releases) •
@@ -15,6 +16,7 @@
 [Features](#features) •
 [Controls](#controls) •
 [FAQ](#faq) •
+[Discord](https://discord.gg/C85HmfAYMU) •
 [Report a bug](https://github.com/RealGrayBones/madden-25-pc/issues)
 
 </div>
@@ -49,6 +51,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - [Settings](#settings)
 - [Controls](#controls)
 - [Discord Rich Presence & Achievements](#discord-rich-presence--achievements)
+- [Community](#community)
 - [FAQ](#faq)
 - [Building by hand](#building-by-hand)
 - [Credits](#credits)
@@ -79,6 +82,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - Low, Medium and High presets
 - Works with a mouse, a keyboard or a controller
 - **Report a problem** puts your logs into one zip for GitHub
+- A button for the project's Discord server
 - Your own background picture
 
 ### Extras
@@ -202,8 +206,16 @@ A controller works right away. So does the keyboard:
 **Discord:** while the Discord app runs on the same PC, your status shows the teams, the score, the quarter and
 your play time, or the menu you are in. You can turn it off in the F1 menu.
 
-**Achievements:** the game's own achievements unlock, show a popup and are saved in `user\achievements\`. Their
+**Achievements:** the game's own achievements unlock with a popup and a sound (F1 turns it off) and are saved in `user\achievements\`. Their
 names and icons are read from your ISO and stay on your PC.
+
+## Community
+
+Join the project's **[Discord server](https://discord.gg/C85HmfAYMU)** to get help, hear about new versions, share screenshots and tell us how
+the game runs on your PC. The launcher has a button for it too.
+
+- For a bug, please also open an [issue](https://github.com/RealGrayBones/madden-25-pc/issues), so it does not get lost.
+- Do not ask for or share the game, its files or the built program there.
 
 ## FAQ
 

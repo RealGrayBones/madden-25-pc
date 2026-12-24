@@ -38,7 +38,7 @@ if ($Action -eq 'build') {
 function Get-GameSettings {
   try { $saved = [IO.File]::ReadAllText((Join-Path $Root 'launcher.json')) | ConvertFrom-Json } catch { $saved = $null }
   $pick = { param($name, $choices, $default) if ($saved -and [string]$saved.$name -cin $choices) { [string]$saved.$name } else { $default } }
-  $Resolution = & $pick 'resolution' @('720p', '1080p', '1440p', '4K') '1440p'
+  $Resolution = & $pick 'resolution' @('720p', '1080p', '1440p', '4K') '1080p'
   $Display = & $pick 'display' @('borderless', 'exclusive', 'window') 'borderless'
   $FrameRate = & $pick 'frame_rate' @('30', '60', '90', '120') '60'
   $VSync = & $pick 'vsync' @('on', 'off') 'on'
@@ -68,3 +68,5 @@ do {
   $run = Get-ChildItem -LiteralPath $Reports -Directory -Filter 'run-*' | Sort-Object Name | Select-Object -Last 1
   $ended = Join-Path $run.FullName 'exit.txt'
 } while ((Test-Path -LiteralPath $ended) -and (Get-Content -LiteralPath $ended -TotalCount 1) -like 'Exit code 75 *')
+# RecompLauncher shows a crash, with the log, only when it gets the game's own code.
+if ((Test-Path -LiteralPath $ended) -and (Get-Content -LiteralPath $ended -TotalCount 1) -match '^Exit code (-?\d+) ') { exit [int]$Matches[1] }

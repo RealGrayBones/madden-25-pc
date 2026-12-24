@@ -29,7 +29,7 @@ try {
   $placeFile = Join-Path $Root 'out\configured-for.txt'
   $known = if (Test-Path -LiteralPath $placeFile) { (Get-Content -LiteralPath $placeFile -TotalCount 1) -eq $place }
            else { $ToolsUsed -eq 'installed' -and -not $HasReadyEngine }  # Builds from before this file was written.
-  $fresh = if ($known) { '' } else { ' --fresh' }
+  $fresh = if ($known -and -not (Test-ConfiguredElsewhere $Root)) { '' } else { ' --fresh' }
   # An engine from a release has no Debug files.
   $only = if ($HasReadyEngine) { ' -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo -DCMAKE_DEFAULT_BUILD_TYPE=RelWithDebInfo' } else { '' }
   Invoke-Logged 'game-configure' "cmake --preset win-amd64$fresh$only"

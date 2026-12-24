@@ -218,7 +218,7 @@ class KeyIcons final : public rex::gpu::ITextureLoadListener {
   std::map<uint64_t, Made> made_;      // By the hash of our picture
   uint32_t found_ = 0;
   uint64_t frame_ = 0;
-  uint32_t version_ = 0;
+  uint32_t version_ = 1;  // Never 0, which marks a part that was not drawn yet
   bool ready_ = false;
   bool show_ = true;
 };

@@ -88,7 +88,7 @@
         }
       ],
       "new": {
-        "resolution": "\"1440p\"",
+        "resolution": "\"1080p\"",
         "display": "\"borderless\"",
         "frame_rate": "\"60\"",
         "vsync": "\"on\""
@@ -99,7 +99,7 @@
     {
       "id": "resolution",
       "label": "Resolution",
-      "help": "What the game draws at. 4K is experimental and needs a strong graphics card.",
+      "help": "What the game draws at. 1440p looks sharper and needs a stronger graphics card. If something looks wrong at 1080p, try 720p or 1440p. 4K is experimental.",
       "choices": [
         {
           "label": "720p",
@@ -127,7 +127,7 @@
         }
       ],
       "defaults": {
-        "resolution": "\"1440p\""
+        "resolution": "\"1080p\""
       }
     },
     {

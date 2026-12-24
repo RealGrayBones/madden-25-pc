@@ -3,6 +3,7 @@
 #include <rex/app/title_app.h>
 
 #include "generated/default/madden25_init.h"
+#include "madden25_achievement.h"
 #include "madden25_discord.h"
 #include "madden25_fps.h"
 #include "madden25_freeze.h"
@@ -36,8 +37,14 @@ class Madden25App : public rex::app::TitleApp {
   rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime& title) override {
     madden25::DumpStatusTexts(title);
     if (settings_) madden25::StartKeyIcons(*settings_);
+    if (settings_) madden25::StartAchievementSound(title, *settings_);
     madden25::StartFreezeReport();
     return TitleApp::OnTitleLaunch(title);
+  }
+
+  void OnTitleUnload(rex::kernel::TitleRuntime& title) override {
+    madden25::StopAchievementSound();
+    TitleApp::OnTitleUnload(title);
   }
 
   void OnShutdown() override {

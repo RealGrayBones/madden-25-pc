@@ -53,7 +53,7 @@ $old = 'tools/launcher.ico', 'tools/launcher.ps1', 'tools/install-tools.ps1'
 foreach ($folder in 'launcher', 'patches', 'src', 'tools') {
   foreach ($file in Get-ChildItem -LiteralPath (Join-Path $Root $folder) -File) {
     if ("$folder/$($file.Name)" -in $old) { continue }
-    if ($file.Extension -in '.cs', '.cpp', '.h', '.ps1', '.py', '.cmd', '.md', '.diff', '.txt', '.ico', '.manifest', '.inc') { $own["$folder/$($file.Name)"] = $file.FullName }
+    if ($file.Extension -in '.cs', '.cpp', '.h', '.ps1', '.py', '.cmd', '.md', '.diff', '.txt', '.ico', '.manifest', '.inc', '.wav', '.res') { $own["$folder/$($file.Name)"] = $file.FullName }
     else { Write-Host "Left out: $folder\$($file.Name)" -ForegroundColor Yellow }
   }
 }

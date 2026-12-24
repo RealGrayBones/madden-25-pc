@@ -1,35 +1,30 @@
-# Version 0.2.2-beta.3
+# Version 0.2.2
 
 ## New
 
 - **Much easier setup**: you no longer need Visual Studio, Git, LLVM or administrator rights. One button downloads the build tools into the launcher's own folder and builds the game
 - **Ready-made engine**: it now comes with the download, so the first setup only has to build the game
-- **Restart now** in the F1 menu also works when another launcher starts the game
-
-## Changed
-
-- Download the file that ends in Windows-x64.zip from now on, and not the source code
-- Updates bring the new engine with them
-
-# Version 0.2.2-beta.2
+- **Real 1080p**: 1080p is now drawn at 1080p and not at 1440p, so it needs less of the graphics card. It is experimental. If something looks wrong, go back to 1440p
+- **VSync can be turned off**, in F1 and in the launcher. The game is then not held to the speed of your monitor, but the picture can tear
+- **What's new** in the launcher shows all older updates too. The up and down keys scroll it
+- **Achievement sound**: a short sound plays when you unlock one. You can turn it off in F1
+- The game has its own icon now
+- **Discord server**: help, news and other players. The launcher has a button for it
 
 ## Changed
 
 - **Presets**: Medium is now 1080p at 60 FPS and Low is 720p at 60 FPS. Your own settings stay as they are. If Low is too slow, pick 30 FPS yourself
 - **Achievements**: the 20 that need online modes or a Kinect are gone from the list, so you can get all of the other 21
-- VSync off is no longer marked as a work in progress. It worked on a 60 Hz monitor
+- Download the file that ends in Windows-x64.zip from now on, and not the source code. The launcher's own updates work as before
+- **Report a problem** keeps more of long logs
 
 ## Fixed
 
+- **Crash after the start**: the game could close when no controller was connected and "Play with keyboard" was off
 - **Report a problem** could show old settings when the game was still running
-
-# Version 0.2.2-beta.1
-
-## New
-
-- **Real 1080p**: 1080p is now drawn at 1080p and not at 1440p, so it needs less of the graphics card. It is new and experimental, so expect bugs. If something looks wrong, go back to 1440p
-- **VSync can be turned off (work in progress)**, in F1 and in the launcher. The game is then not held to the speed of your monitor, but the picture can tear
-- **What's new** in the launcher shows all older updates too. The up and down keys scroll it
+- Building works again after you move the folder
+- Old logs no longer fill up the drive. The big files of older runs are removed after 10 newer ones
+- RecompLauncher shows a crash as a crash
 
 # Version 0.2.1
 

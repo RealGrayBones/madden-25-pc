@@ -28,6 +28,7 @@ class MenuSettings final : public rex::SettingOwner {
  public:
   MenuSettings() : SettingOwner("madden25") {}
   REX_SETTING(bool, show_fps, false, "Show the frame rate in the corner");
+  REX_SETTING(bool, achievement_sound, true, "Play a sound when an achievement unlocks");
   REX_SETTING(std::filesystem::path, launcher_file, "",
               "The launcher's settings file, where the menu saves the resolution and display mode",
               rex::kInitOnly);
@@ -203,6 +204,7 @@ class Menu final : public rex::ui::DialogBase {
     state.keyboard = GetBool("hid.mnk_mode");
     state.sound = !GetBool("apu.mute");
     state.background_sound = !GetBool("apu.mute_unfocused");
+    state.achievement_sound = Own().achievement_sound.Get();
     state.discord = HasDiscordApp() ? GetBool("discord.status") : -1;
     return state;
   }
@@ -274,6 +276,8 @@ class Menu final : public rex::ui::DialogBase {
     if (now.sound != before.sound) SetBool("apu.mute", now.sound == 0);
     if (now.background_sound != before.background_sound)
       SetBool("apu.mute_unfocused", now.background_sound == 0);
+    if (now.achievement_sound != before.achievement_sound)
+      SetBool("madden25.achievement_sound", now.achievement_sound != 0);
     if (now.discord != before.discord) SetBool("discord.status", now.discord == 1);
     if (auto saved = rex::app::SaveSettings(); !saved) {
       problem_ = "The settings could not be saved: " + saved.error().message;

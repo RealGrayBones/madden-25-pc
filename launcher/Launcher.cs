@@ -368,7 +368,8 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
         bool loading, closeAfterGame;
         readonly List<Choice> choices = new List<Choice>();
         readonly Sheet setup = new Sheet();
-        readonly MenuItem play = new MenuItem(), files = new MenuItem(), options = new MenuItem(), updates = new MenuItem(), quit = new MenuItem();
+        const string DiscordPage = "https://discord.gg/C85HmfAYMU";
+        readonly MenuItem play = new MenuItem(), files = new MenuItem(), options = new MenuItem(), updates = new MenuItem(), discord = new MenuItem(), quit = new MenuItem();
         readonly Sheet settingsPage = new Sheet(), card = new Sheet();
         readonly Caption headline = new Caption(), more = new Caption();
         readonly Pad pad = new Pad();
@@ -562,7 +563,8 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
             AddMenu(files, "Game files", 1, delegate { Toggle(Page.Files); });
             AddMenu(options, "Settings", 2, delegate { Toggle(Page.Settings); });
             AddMenu(updates, "Check for updates", 3, delegate { CheckForUpdates(true); });
-            AddMenu(quit, "Quit", 4, Close);
+            AddMenu(discord, "Join our Discord", 4, delegate { Process.Start(DiscordPage); if (job == null && !updating) status.Text = "Help, news and other players. It opens in your browser."; });
+            AddMenu(quit, "Quit", 5, Close);
             Controls.Add(MakeCorner("\u2013", BaseWidth - 80, "Minimize", delegate { WindowState = FormWindowState.Minimized; }));
             Controls.Add(MakeCorner("\u00D7", BaseWidth - 44, "Close", delegate { Close(); }));
 
@@ -1090,6 +1092,12 @@ Lettering.Draw(e.Graphics, Text, Theme.Px(20), Theme.Text, ClientRectangle, Stri
                 TimeSpan time = DateTime.Now - job.Started;
                 if (job.Kind != JobKind.Game)
                 {
+                    // The build tools came with this job. Shows it now and not when the game is built too.
+                    if (NeedsTools && Toolchain.HasOwn())
+                    {
+                        tools = Toolchain.Check();
+                        ShowState();
+                    }
                     status.Text = string.Format("{0} {1}:{2:00}", job.Progress, (int)time.TotalMinutes, time.Seconds);
                     progress.Invalidate();
                 }

@@ -320,7 +320,7 @@ namespace Madden25
             Requirement item = new Requirement();
             item.Name = "Build tools";
             item.Url = "https://visualstudio.microsoft.com/license-terms/";
-            bool own = File.Exists(Project.At("toolchain", "build", "ready.json"));
+            bool own = HasOwn();
             item.Ok = own || HasInstalled();
             item.Detail = own ? "Ready, in the toolchain folder"
                         : item.Ok ? "Visual Studio and LLVM are installed"
@@ -329,6 +329,8 @@ namespace Madden25
             all.Add(item);
             return all;
         }
+
+        public static bool HasOwn() { return File.Exists(Project.At("toolchain", "build", "ready.json")); }
 
         // What Initialize-InstalledTools in tools\common.ps1 looks for.
         static bool HasInstalled()
