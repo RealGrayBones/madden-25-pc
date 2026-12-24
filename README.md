@@ -103,7 +103,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | 4K | Experimental | |
 | 30/60 FPS | Works | 60 is the normal choice |
 | 90 and 120 FPS | Experimental | |
-| VSync | Works | The picture can tear when it is off |
+| VSync | Works | |
 | Keyboard | Works | A few button pictures do not change to keys yet in certain menus |
 | Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 |
 | Discord Rich Presence | Works | |
