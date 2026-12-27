@@ -8,15 +8,16 @@ This version gives the launcher a new look based on the Madden 25 menus. You can
 - **Saves**: back up, restore, share, import and delete your saves in the launcher.
 - **Automatic backups**: your saves are backed up after every game. The last 10 are kept.
 - **Automatic graphics**: the launcher picks the settings that fit your graphics card and monitor.
-- **Any frame rate**: choose **Other** and type a number from 30 to 240. Anything above 60 is still experimental.
+- **Any frame rate**: choose **Other** and type a number from 30 to 240, or use the arrows. Anything above 60 is still experimental.
 - **Repair**: a button under Game files that gets the files again and rebuilds the game.
 - **Free up space**: a button under Game files that removes old logs and build files.
-- **Automatic updates**: new versions can install by themselves when you open the launcher. It is off unless you turn it on.
+- **Automatic updates**: a check box in the settings that installs new versions when you open the launcher. It is off unless you turn it on.
 
 ## Changed
 
 - The launcher shows you the settings before your first game.
 - The launcher shows keyboard keys or controller buttons, depending on what you use.
+- **Beta releases** is now a check box in the settings. You only get official releases unless you turn it on.
 - You can no longer choose your own background picture.
 
 ## Known problems
