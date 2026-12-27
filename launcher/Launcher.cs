@@ -608,14 +608,22 @@ namespace Madden25
             return true;
         }
 
+        // The first line in view
+        int newsLine;
+
         // Up and down read on in the news, for a player without a mouse.
         bool ScrollNews(Control at, Keys key)
         {
             if (page != Page.News || at == null || at.Parent != news || key != Keys.Up && key != Keys.Down) return false;
-            NewsBox text = news.Controls[1] as NewsBox;
+            TextBox text = news.Controls[1] as TextBox;
             if (text == null) return false;
-            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
-                for (int i = 0; i < 3; i++) SendMessage(text.Handle, 0x115, new IntPtr(key == Keys.Up ? 0 : 1), IntPtr.Zero);  // WM_VSCROLL, by a line
+            int last = text.GetLineFromCharIndex(text.TextLength), rows = text.ClientSize.Height / text.Font.Height;
+            newsLine = Math.Max(0, Math.Min(newsLine + (key == Keys.Up ? -3 : 3), last + 1 - rows));
+            // From the end up, so the line becomes the first one in view.
+            text.Select(text.TextLength, 0);
+            text.ScrollToCaret();
+            text.Select(Math.Max(0, text.GetFirstCharIndexFromLine(newsLine)), 0);
+            text.ScrollToCaret();
             return true;
         }
 
@@ -967,15 +975,23 @@ namespace Madden25
         void FillNews(string title, string text, bool canUpdate)
         {
             while (news.Controls.Count > 0) news.Controls[0].Dispose();
+            newsLine = 0;
             Caption name = MakeCaption(title, 14, Theme.Text, 28, 20, 900, 40);
             name.Letters = 20;
             name.OnPanel = true;
             news.Controls.Add(name);
-            NewsBox notes = new NewsBox();
+            TextBox notes = new TextBox();
+            notes.Multiline = notes.ReadOnly = true;
+            notes.ScrollBars = ScrollBars.Vertical;
+            notes.BorderStyle = BorderStyle.None;
+            notes.BackColor = Theme.Panel;
+            notes.ForeColor = Theme.Dim;
+            notes.Font = Theme.Font(15, FontStyle.Regular);
+            notes.Text = text == "" ? "No description." : text;
             notes.AccessibleName = "What is new";
+            notes.TabStop = false;
             Place(notes, 28, 72, Art.PageWidth - 44, 334);
             news.Controls.Add(notes);
-            notes.Show(text == "" ? "No description." : text);
             if (!canUpdate) { AddButton(news, "OK", 28, 422, 110, delegate { Press(Keys.Escape); }); return; }
             AddButton(news, "Update to " + release.Version, 28, 422, 260, InstallUpdate).Gold = true;
             AddButton(news, "Later", 296, 422, 110, delegate { Press(Keys.Escape); });

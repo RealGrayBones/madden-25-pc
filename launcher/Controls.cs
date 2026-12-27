@@ -363,61 +363,6 @@ namespace Madden25
         }
     }
 
-    // The release notes, with their headings and bold words as on GitHub.
-    class NewsBox : RichTextBox
-    {
-        public NewsBox()
-        {
-            ReadOnly = true;
-            BorderStyle = BorderStyle.None;
-            BackColor = Theme.Panel;
-            ForeColor = Theme.Dim;
-            Font = Theme.Font(16, FontStyle.Regular);
-            ScrollBars = RichTextBoxScrollBars.Vertical;
-            DetectUrls = false;
-            TabStop = false;
-        }
-
-        public void Show(string text)
-        {
-            using (Font version = Theme.Font(24, FontStyle.Bold))
-            using (Font heading = Theme.Font(19, FontStyle.Bold))
-            using (Font bold = Theme.Font(16, FontStyle.Bold))
-            {
-                foreach (string line in text.Replace("\r", "").Split('\n'))
-                {
-                    string rest = line.TrimEnd();
-                    bool big = rest.StartsWith("# ", StringComparison.Ordinal), middle = !big && rest.StartsWith("#", StringComparison.Ordinal), item = rest.StartsWith("- ", StringComparison.Ordinal);
-                    if (big && TextLength > 0) Add("\n", Font, ForeColor);
-                    SelectionStart = TextLength;
-                    // Longer items go on under their own words.
-                    SelectionIndent = item ? Theme.Px(8) : 0;
-                    SelectionHangingIndent = item ? Theme.Px(18) : 0;
-                    SelectionTabs = new int[] { Theme.Px(26) };
-                    if (big || middle) Add(rest.TrimStart('#', ' ').Replace("**", ""), big ? version : heading, Theme.Text);
-                    else
-                    {
-                        if (item) Add("\u2022\t", Font, ForeColor);
-                        string[] parts = (item ? rest.Substring(2) : rest).Split(new string[] { "**" }, StringSplitOptions.None);
-                        for (int i = 0; i < parts.Length; i++) Add(parts[i], i % 2 == 1 ? bold : Font, i % 2 == 1 ? Theme.Text : ForeColor);
-                    }
-                    Add("\n", Font, ForeColor);
-                }
-            }
-            Select(0, 0);
-            ScrollToCaret();
-        }
-
-        void Add(string text, Font font, Color color)
-        {
-            if (text == "") return;
-            Select(TextLength, 0);
-            SelectionFont = font;
-            SelectionColor = color;
-            SelectedText = text;
-        }
-    }
-
     // Moves while something is built or downloaded.
     class ProgressLine : Control
     {

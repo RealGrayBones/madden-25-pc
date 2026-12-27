@@ -77,7 +77,7 @@ namespace Madden25
                 Release one = new Release();
                 one.Version = tag.Substring(1);
                 one.Tag = tag;
-                one.Notes = Clean("# Version " + one.Version + "\n\n" + (found.TryGetValue("body", out value) ? Convert.ToString(value) : ""));
+                one.Notes = ToPlainText("# Version " + one.Version + "\n\n" + (found.TryGetValue("body", out value) ? Convert.ToString(value) : ""));
                 one.Package = FindPackage(found);
                 newer.Add(one);
             }
@@ -87,7 +87,7 @@ namespace Madden25
             List<string> notes = new List<string>();
             foreach (Release one in newer) notes.Add(one.Notes);
             notes.Add(InstalledNotes());
-            newer[0].Notes = string.Join("\n\n", notes.ToArray()).Trim();
+            newer[0].Notes = string.Join("\r\n\r\n\r\n", notes.ToArray()).Trim();
             return newer[0];
         }
 
@@ -128,7 +128,7 @@ namespace Madden25
         // What is new in the installed version and was new in the older ones, or "". The file comes with each release.
         public static string InstalledNotes()
         {
-            try { return Clean(File.ReadAllText(Project.At("WHATS-NEW.md"))); }
+            try { return ToPlainText(File.ReadAllText(Project.At("WHATS-NEW.md"))); }
             catch (Exception) { return ""; }
         }
 
@@ -265,15 +265,22 @@ namespace Madden25
             }
         }
 
-        // Release notes are Markdown. The headings, the lists and the bold words stay for NewsBox, the rest goes.
-        static string Clean(string text)
+        // Where a version begins, so that it can get a wider gap.
+        const string Mark = "\u0001";
+
+        // Release notes are Markdown.
+        static string ToPlainText(string text)
         {
             text = text.Replace("\r\n", "\n");
-            // How to download it says nothing to somebody who has the launcher.
-            text = Regex.Replace(text, @"(?ms)^## (Which file do I need\?|How to get it) *$.*?(?=^#|\z)", "");
             text = Regex.Replace(text, @"\[([^\]]*)\]\([^)]*\)", "$1");
-            text = Regex.Replace(text, @"(?m)^-{3,}$", "").Replace("`", "");
-            return Regex.Replace(text, @"\n{3,}", "\n\n").Trim();
+            // The names of versions stand out by capitals, because a text box has only one font.
+            text = Regex.Replace(text, @"(?m)^# (Version .*)$", delegate(Match match) { return Mark + match.Groups[1].Value.ToUpperInvariant(); });
+            text = Regex.Replace(text, @"(?m)^#+\s*", "");
+            text = Regex.Replace(text, @"(?m)^\s*[-*]\s+", "\u2022 ");
+            text = Regex.Replace(text, @"(?m)^-{3,}$", "");
+            text = text.Replace("**", "").Replace("`", "");
+            text = Regex.Replace(text, @"\n{3,}", "\n\n");
+            return text.Replace(Mark, "\n").Trim().Replace("\n", "\r\n");
         }
     }
 }
