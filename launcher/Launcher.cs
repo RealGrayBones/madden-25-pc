@@ -90,9 +90,9 @@ namespace Madden25
         bool loading, closeAfterGame;
         readonly List<Choice> choices = new List<Choice>();
         readonly TabBar tabs = new TabBar(new string[] { "Home", "Saves", "Settings", "Game files" });
-        readonly Tile play = new Tile("play", .5f, .12f), saveTile = new Tile("saves", .5f, .45f), options = new Tile("#gears", 0, 0),
+        readonly Tile play = new Tile("play", .5f, .12f), saveTile = new Tile("saves", .5f, .5f), options = new Tile("#gears", 0, 0),
                       files = new Tile("#page", 0, 0), updates = new Tile("#news", 0, 0), discord = new Tile("#chat", 0, 0);
-        readonly Tile isoTile = new Tile("#disc", 0, 0), logs = new Tile("logs", .5f, .5f), report = new Tile("report", .5f, .12f), repair = new Tile("#wrench", 0, 0), space = new Tile("#drive", 0, 0);
+        readonly Tile isoTile = new Tile("#disc", 0, 0), logs = new Tile("logs", .5f, .5f), report = new Tile("report", .5f, .5f), repair = new Tile("#wrench", 0, 0), space = new Tile("#drive", 0, 0);
         readonly StatusCard status = new StatusCard();
         readonly Sheet home = new Sheet(), setup = new Sheet(), settingsPage = new Sheet(), news = new Sheet();
         readonly Hints hints = new Hints();
@@ -403,7 +403,7 @@ namespace Madden25
 
             play.Big = true;
             AddTile(home, play, "Play", "", 0, 0, wide, 2 * row + gap, OnPlay);
-            AddTile(home, saveTile, "Saves", "Back up, restore and share your franchises, teams and settings", x2, 0, wide, row, delegate { Go(Page.Saves); });
+            AddTile(home, saveTile, "Saves", "Back up, restore and share", x2, 0, wide, row, delegate { Go(Page.Saves); });
             AddTile(home, options, "Settings", "", x2, y1, column, row, delegate { Go(Page.Settings); });
             AddTile(home, files, "Game files", "", x3, y1, column, row, delegate { Go(Page.Files); });
             AddTile(home, updates, "What's new", "", x2, y2, column, row, delegate { CheckForUpdates(true); });

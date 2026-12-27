@@ -64,16 +64,24 @@ namespace Madden25
                                     new RectangleF(0, 0, picture.Width, picture.Height), GraphicsUnit.Pixel, edges);
                     }
                 }
-                using (LinearGradientBrush shade = new LinearGradientBrush(new RectangleF(0, -1, size.Width, size.Height + 2), Color.Black, Color.Black, 90f))
-                {
-                    ColorBlend blend = new ColorBlend();
-                    blend.Positions = new float[] { 0, .32f, .66f, 1 };
-                    blend.Colors = new Color[] { Color.FromArgb(0, 8, 10, 14), Color.FromArgb(0, 8, 10, 14), Color.FromArgb(158, 8, 10, 14), Color.FromArgb(240, 8, 10, 14) };
-                    shade.InterpolationColors = blend;
-                    g.FillRectangle(shade, 0, 0, size.Width, size.Height);
-                }
+                // A wide tile has its words on the left, so its right side stays bright.
+                bool wide = size.Width > size.Height * 2.5f;
+                Shade(g, size, 90, wide ? new int[] { 0, 0, 95, 205 } : new int[] { 0, 0, 158, 240 }, new float[] { 0, wide ? .45f : .32f, wide ? .75f : .66f, 1 });
+                if (wide) Shade(g, size, 0, new int[] { 170, 140, 0, 0 }, new float[] { 0, .25f, .55f, 1 });
             }
             return result;
+        }
+
+        static void Shade(Graphics g, Size size, float angle, int[] dark, float[] at)
+        {
+            using (LinearGradientBrush shade = new LinearGradientBrush(new RectangleF(-1, -1, size.Width + 2, size.Height + 2), Color.Black, Color.Black, angle))
+            {
+                ColorBlend blend = new ColorBlend();
+                blend.Positions = at;
+                blend.Colors = Array.ConvertAll<int, Color>(dark, delegate(int alpha) { return Color.FromArgb(alpha, 8, 10, 14); });
+                shade.InterpolationColors = blend;
+                g.FillRectangle(shade, 0, 0, size.Width, size.Height);
+            }
         }
 
         // The dark tiles with a large sign, for what is about the program and not the game.
