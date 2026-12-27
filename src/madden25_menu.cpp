@@ -106,7 +106,8 @@ int FrameRateIndex() {
   const double rate = std::strtod(Get("fps.rate").c_str(), nullptr);
   for (int i = 0; i < static_cast<int>(kFrameRates.size()); ++i)
     if (std::strtod(kFrameRates[i].rate, nullptr) == rate) return i;
-  return 1;
+  // The launcher can set any other number.
+  return -1;
 }
 
 // Closes itself when the setting goes off.

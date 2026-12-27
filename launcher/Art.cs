@@ -1,7 +1,8 @@
-// The picture behind the launcher: the player's own, or a stadium at night that this draws.
+// The picture behind the launcher, drawn here, and the pictures on the tiles, from the .jpg files in this folder.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -10,11 +11,10 @@ namespace Madden25
     static class Art
     {
         // The drawing is made for this size and scales with the window.
-        public const int Width = 1040, Height = 640;
-        const float VanishX = 700, Horizon = 262;
-
-        // Ignored by git, so nobody uploads a picture that is not theirs to share.
-        public static string BackgroundFile { get { return Project.At("background.image"); } }
+        public const int Width = 1280, Height = 720;
+        // The black bars, and the pages between them.
+        public const int BarTop = 90, BarHeight = 40, FootTop = 658;
+        public const int Left = 80, Top = 150, PageWidth = 1120, PageHeight = 484;
 
         public static Bitmap Read(byte[] data)
         {
@@ -27,226 +27,299 @@ namespace Madden25
             catch (ExternalException) { return null; }
         }
 
-        public static Bitmap Draw(int width, int height)
+        // The picture of a tile, or null when its file is missing.
+        static Bitmap Find(string name)
         {
-            Bitmap picture = null;
-            try { if (File.Exists(BackgroundFile)) picture = Read(File.ReadAllBytes(BackgroundFile)); }
-            catch (IOException) { }
-            Bitmap result = new Bitmap(width, height);
+            try
+            {
+                string file = Project.At("launcher", "tile-" + name + ".jpg");
+                return File.Exists(file) ? Read(File.ReadAllBytes(file)) : null;
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        // A tile's picture at its size, dark at the bottom for the words. The focus is the part to keep in view, from 0 to 1.
+        public static Bitmap Tile(string name, Size size, PointF focus)
+        {
+            Bitmap result = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
             using (Graphics g = Graphics.FromImage(result))
             {
-                Theme.Smooth(g);
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.ScaleTransform(width / (float)Width, height / (float)Height);
-                if (picture != null)
+                g.Clear(Theme.Panel);
+                if (name[0] == '#') { Icon(g, name, size); return result; }
+                using (Bitmap picture = Find(name))
                 {
-                    // Fills the window and keeps the proportions. What is too tall loses more at the bottom.
-                    float scale = Math.Max(Width / (float)picture.Width, Height / (float)picture.Height);
+                    if (picture == null) return result;
+                    // Fills the tile and keeps the proportions.
+                    float scale = Math.Max(size.Width / (float)picture.Width, size.Height / (float)picture.Height);
                     float w = picture.Width * scale, h = picture.Height * scale;
-                    g.DrawImage(picture, new RectangleF((Width - w) / 2, (Height - h) * .35f, w, h));
-                    picture.Dispose();
+                    float x = (size.Width - w) * focus.X, y = (size.Height - h) * focus.Y;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    using (ImageAttributes edges = new ImageAttributes())
+                    {
+                        // Without this the edges get lighter.
+                        edges.SetWrapMode(WrapMode.TileFlipXY);
+                        g.DrawImage(picture, new PointF[] { new PointF(x, y), new PointF(x + w, y), new PointF(x, y + h) },
+                                    new RectangleF(0, 0, picture.Width, picture.Height), GraphicsUnit.Pixel, edges);
+                    }
                 }
-                else Stadium(g);
-                // Dark on the left for the menu, and at the edges.
-                Shade(g, new RectangleF(0, 0, 560, Height), 236, 0, 0f);
-                Shade(g, new RectangleF(0, 0, Width, 70), 150, 0, 90f);
-                Shade(g, new RectangleF(0, 520, Width, 120), 0, 225, 90f);
-                Logo(g);
+                using (LinearGradientBrush shade = new LinearGradientBrush(new RectangleF(0, -1, size.Width, size.Height + 2), Color.Black, Color.Black, 90f))
+                {
+                    ColorBlend blend = new ColorBlend();
+                    blend.Positions = new float[] { 0, .32f, .66f, 1 };
+                    blend.Colors = new Color[] { Color.FromArgb(0, 8, 10, 14), Color.FromArgb(0, 8, 10, 14), Color.FromArgb(158, 8, 10, 14), Color.FromArgb(240, 8, 10, 14) };
+                    shade.InterpolationColors = blend;
+                    g.FillRectangle(shade, 0, 0, size.Width, size.Height);
+                }
             }
             return result;
         }
 
-        static void Shade(Graphics g, RectangleF area, int from, int to, float angle)
+        // The dark tiles with a large sign, for what is about the program and not the game.
+        static void Icon(Graphics g, string name, Size size)
         {
-            RectangleF brushArea = RectangleF.Inflate(area, 1, 1);
-            using (LinearGradientBrush brush = new LinearGradientBrush(brushArea, Color.FromArgb(from, Theme.Night), Color.FromArgb(to, Theme.Night), angle))
-                g.FillRectangle(brush, area);
-        }
-
-        static void Logo(Graphics g)
-        {
-            GraphicsState state = g.Save();
-            using (Matrix lean = new Matrix(1, 0, -.12f, 1, 66, 0)) g.MultiplyTransform(lean);
-            // Several dark copies make a solid edge.
-            for (int i = 7; i > 0; i--)
+            Theme.Smooth(g);
+            using (LinearGradientBrush back = new LinearGradientBrush(new RectangleF(0, -1, size.Width, size.Height + 2), Color.FromArgb(66, 67, 70), Color.FromArgb(28, 29, 32), 90f))
+                g.FillRectangle(back, 0, 0, size.Width, size.Height);
+            float u = size.Height / 154f, step = 7 * Theme.Scale;
+            using (Pen stripe = new Pen(Color.FromArgb(26, 0, 0, 0), 2.4f * Theme.Scale))
+                for (float x = -size.Height; x < size.Width; x += step) g.DrawLine(stripe, x, size.Height, x + size.Height, 0);
+            using (LinearGradientBrush metal = new LinearGradientBrush(new RectangleF(0, -1, size.Width, 118 * u), Color.FromArgb(142, 143, 147), Color.FromArgb(60, 61, 65), 90f))
+            using (Pen line = new Pen(metal, 8 * u))
             {
-                Word(g, "MADDEN", 0, 60 + i, 74, Color.FromArgb(150, 40, 8));
-                Word(g, "25", 304, 60 + i, 74, Color.FromArgb(120, 74, 0));
+                metal.WrapMode = WrapMode.TileFlipXY;
+                line.StartCap = line.EndCap = LineCap.Round;
+                line.LineJoin = LineJoin.Round;
+                if (name == "#gears") { Gear(g, metal, 58 * u, 52 * u, 66 * u, 9, 8); Gear(g, metal, 158 * u, 44 * u, 34 * u, 8, 4); }
+                if (name == "#page") Paper(g, line, u);
+                if (name == "#disc") Disc(g, metal, line, u);
+                if (name == "#news") Megaphone(g, metal, line, u);
+                if (name == "#wrench") Wrench(g, metal, u);
+                if (name == "#drive") Drive(g, line, u);
+                if (name == "#chat" && !Logo(g, size)) Bubble(g, metal, line, u);
             }
-            Word(g, "MADDEN", 0, 60, 74, Color.White);
-            Word(g, "25", 304, 60, 74, Theme.Accent);
-            using (SolidBrush brush = new SolidBrush(Theme.Accent)) g.FillRectangle(brush, 6, 150, 386, 4);
-            // Hash marks, as on the field.
-            using (SolidBrush brush = new SolidBrush(Color.FromArgb(200, 255, 255, 255)))
-                for (int x = 6; x < 392; x += 14) g.FillRectangle(brush, x, 159, 2.5f, x % 70 == 6 ? 10 : 6);
-            g.Restore(state);
         }
 
-        static void Word(Graphics g, string text, float x, float y, float height, Color color)
+        static void Gear(Graphics g, Brush brush, float x, float y, float radius, int teeth, float turn)
         {
-            Lettering.Draw(g, text, height, color, new RectangleF(x, y, 400, height), StringAlignment.Near);
+            using (GraphicsPath path = new GraphicsPath(FillMode.Alternate))
+            {
+                PointF[] edge = new PointF[teeth * 4];
+                double part = Math.PI * 2 / teeth, start = turn * Math.PI / 180;
+                double[] at = { 0, .13, .45, .58 };
+                for (int i = 0; i < edge.Length; i++)
+                {
+                    double angle = start + (i / 4 + at[i % 4]) * part;
+                    float r = i % 4 == 1 || i % 4 == 2 ? radius : radius * .8f;
+                    edge[i] = new PointF(x + (float)Math.Cos(angle) * r, y + (float)Math.Sin(angle) * r);
+                }
+                path.AddPolygon(edge);
+                float hole = radius * .4f;
+                path.AddEllipse(x - hole, y - hole, hole * 2, hole * 2);
+                g.FillPath(brush, path);
+            }
         }
 
-        static void Glow(Graphics g, float x, float y, float rx, float ry, Color color)
+        // A sheet with a folded corner.
+        static void Paper(Graphics g, Pen line, float u)
+        {
+            float w = 34 * u, h = 44 * u, fold = 20 * u;
+            using (GraphicsPath path = new GraphicsPath())
+            {
+                path.AddPolygon(new PointF[] { new PointF(-w, -h), new PointF(w - fold, -h), new PointF(w, -h + fold), new PointF(w, h), new PointF(-w, h) });
+                path.StartFigure();
+                path.AddLines(new PointF[] { new PointF(w - fold, -h), new PointF(w - fold, -h + fold), new PointF(w, -h + fold) });
+                for (int i = 0; i < 3; i++) Stroke(path, -w + 16 * u, (-12 + i * 17) * u, (i == 2 ? 4 : w / u - 16) * u, (-12 + i * 17) * u);
+                Turn(path, 74 * u, 54 * u, -16, 1);
+                g.DrawPath(line, path);
+            }
+        }
+
+        static void Stroke(GraphicsPath path, float x, float y, float toX, float toY)
+        {
+            path.StartFigure();
+            path.AddLine(x, y, toX, toY);
+        }
+
+        // Puts a drawing in its place. The path turns and not the picture, so that the light on it stays the same.
+        static void Turn(GraphicsPath path, float x, float y, float angle, float scale)
+        {
+            using (Matrix matrix = new Matrix())
+            {
+                matrix.Translate(x, y);
+                matrix.Rotate(angle);
+                matrix.Scale(scale, scale);
+                path.Transform(matrix);
+            }
+        }
+
+        static void Disc(Graphics g, Brush metal, Pen line, float u)
+        {
+            float x = 68 * u, y = 52 * u, r = 44 * u;
+            using (GraphicsPath path = new GraphicsPath(FillMode.Alternate))
+            {
+                path.AddEllipse(x - r, y - r, r * 2, r * 2);
+                path.AddEllipse(x - 15 * u, y - 15 * u, 30 * u, 30 * u);
+                g.FillPath(metal, path);
+            }
+            // The light on it.
+            using (GraphicsPath shine = new GraphicsPath())
+            using (SolidBrush light = new SolidBrush(Color.FromArgb(46, 255, 255, 255)))
+                foreach (float from in new float[] { 205, 25 })
+                {
+                    shine.Reset();
+                    shine.AddArc(x - r, y - r, r * 2, r * 2, from, 34);
+                    shine.AddArc(x - 15 * u, y - 15 * u, 30 * u, 30 * u, from + 34, -34);
+                    shine.CloseFigure();
+                    g.FillPath(light, shine);
+                }
+            using (Pen ring = new Pen(Color.FromArgb(110, 20, 21, 24), 2.5f * u)) g.DrawEllipse(ring, x - 22 * u, y - 22 * u, 44 * u, 44 * u);
+            g.DrawEllipse(line, x - 6 * u, y - 6 * u, 12 * u, 12 * u);
+        }
+
+        static void Megaphone(Graphics g, Brush metal, Pen line, float u)
+        {
+            // The horn and the part to speak into, then the grip and the sound.
+            using (GraphicsPath solid = new GraphicsPath())
+            using (GraphicsPath lines = new GraphicsPath())
+            {
+                solid.AddPolygon(new PointF[] { new PointF(-20 * u, -15 * u), new PointF(32 * u, -38 * u), new PointF(32 * u, 38 * u), new PointF(-20 * u, 15 * u) });
+                solid.AddRectangle(new RectangleF(-46 * u, -15 * u, 21 * u, 30 * u));
+                Stroke(lines, 36 * u, -36 * u, 36 * u, 36 * u);
+                lines.StartFigure();
+                lines.AddLines(new PointF[] { new PointF(-35 * u, 17 * u), new PointF(-29 * u, 38 * u), new PointF(-15 * u, 38 * u), new PointF(-19 * u, 20 * u) });
+                Stroke(lines, 54 * u, 0, 72 * u, 0);
+                Stroke(lines, 52 * u, -20 * u, 67 * u, -30 * u);
+                Stroke(lines, 52 * u, 20 * u, 67 * u, 30 * u);
+                foreach (GraphicsPath path in new GraphicsPath[] { solid, lines }) Turn(path, 66 * u, 48 * u, -14, .84f);
+                g.FillPath(metal, solid);
+                float width = line.Width;
+                line.Width = 6.5f * u;
+                g.DrawPath(line, lines);
+                line.Width = width;
+            }
+        }
+
+        static void Wrench(Graphics g, Brush metal, float u)
         {
             using (GraphicsPath path = new GraphicsPath())
             {
-                path.AddEllipse(x - rx, y - ry, rx * 2, ry * 2);
-                using (PathGradientBrush brush = new PathGradientBrush(path))
+                // Around the head, into the jaw, and down the handle.
+                float r = 27 * u, jaw = 11 * u, hand = 10 * u, end = 62 * u, y = -34 * u;
+                float open = (float)(Math.Asin(jaw / r) * 180 / Math.PI), neck = (float)(Math.Asin(hand / r) * 180 / Math.PI);
+                path.AddArc(-r, y - r, r * 2, r * 2, -90 + open, 180 - open - neck);
+                path.AddArc(-hand, end - hand * 2, hand * 2, hand * 2, 0, 180);
+                path.AddArc(-r, y - r, r * 2, r * 2, 90 + neck, 180 - open - neck);
+                path.AddLine(-jaw, y + 2 * u, jaw, y + 2 * u);
+                path.CloseFigure();
+                path.AddEllipse(-4.5f * u, 47.5f * u, 9 * u, 9 * u);
+                Turn(path, 80 * u, 56 * u, 45, 1);
+                g.FillPath(metal, path);
+            }
+        }
+
+        // A drive with room in it.
+        static void Drive(Graphics g, Pen line, float u)
+        {
+            float x = 24 * u, y = 22 * u, w = 112 * u, h = 68 * u;
+            g.DrawLines(line, new PointF[] { new PointF(x, y + 38 * u), new PointF(x + 20 * u, y), new PointF(x + w - 20 * u, y), new PointF(x + w, y + 38 * u) });
+            g.DrawRectangle(line, x, y + 38 * u, w, h - 38 * u);
+            g.DrawLine(line, x + 18 * u, y + 53 * u, x + 54 * u, y + 53 * u);
+            g.DrawLine(line, x + w - 18 * u, y + 53 * u, x + w - 17 * u, y + 53 * u);
+        }
+
+        static void Bubble(Graphics g, Brush metal, Pen line, float u)
+        {
+            float x = 24 * u, y = 16 * u, w = 116 * u, h = 72 * u, d = 36 * u;
+            using (GraphicsPath path = new GraphicsPath())
+            {
+                path.AddArc(x, y, d, d, 180, 90);
+                path.AddArc(x + w - d, y, d, d, 270, 90);
+                path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+                path.AddLine(x + 62 * u, y + h, x + 34 * u, y + h + 24 * u);
+                path.AddLine(x + 34 * u, y + h + 24 * u, x + 34 * u, y + h);
+                path.AddArc(x, y + h - d, d, d, 90, 90);
+                path.CloseFigure();
+                g.DrawPath(line, path);
+            }
+            for (int i = 0; i < 3; i++) g.FillEllipse(metal, x + (26 + i * 26) * u, y + h / 2 - 6 * u, 12 * u, 12 * u);
+        }
+
+        // Discord's own logo, when its file is here. It is theirs, so it is never drawn or changed, only shown.
+        static bool Logo(Graphics g, Size size)
+        {
+            string file = Project.At("launcher", "discord-logo.png");
+            Bitmap logo = null;
+            try { if (File.Exists(file)) logo = Read(File.ReadAllBytes(file)); }
+            catch (IOException) { }
+            if (logo == null) return false;
+            using (logo)
+            {
+                float scale = Math.Min(size.Width * .62f / logo.Width, size.Height * .4f / logo.Height), w = logo.Width * scale, h = logo.Height * scale;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(logo, new RectangleF((size.Width - w) / 2, (size.Height * .76f - h) / 2, w, h));
+            }
+            return true;
+        }
+
+        public static Bitmap Draw(int width, int height)
+        {
+            Bitmap result = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
+            using (Graphics g = Graphics.FromImage(result))
+            {
+                Theme.Smooth(g);
+                g.Clear(Theme.Paper);
+                g.ScaleTransform(width / (float)Width, height / (float)Height);
+                using (Pen chalk = new Pen(Color.FromArgb(128, 255, 255, 255), 4)) Playbook(g, chalk);
+                using (SolidBrush black = new SolidBrush(Theme.Bar))
                 {
-                    brush.CenterColor = color;
-                    brush.SurroundColors = new Color[] { Color.FromArgb(0, color) };
-                    g.FillPath(brush, path);
+                    g.FillRectangle(black, 0, BarTop, Width, BarHeight);
+                    g.FillRectangle(black, 0, FootTop, Width, Height - FootTop);
                 }
+                const float letters = 29;
+                float name = Lettering.MeasureName("MADDEN ", letters);
+                Lettering.DrawName(g, "MADDEN", letters, Theme.Ink, new RectangleF(Left, 24, 400, 50));
+                Lettering.DrawName(g, "25", letters, Theme.Red, new RectangleF(Left + name, 24, 200, 50));
             }
+            return result;
         }
 
-        static void Stadium(Graphics g)
+        // Plays as a coach draws them, around the pages.
+        static void Playbook(Graphics g, Pen pen)
         {
-            Random random = new Random(25);
-            using (LinearGradientBrush sky = new LinearGradientBrush(new RectangleF(0, -1, Width, 300), Color.FromArgb(6, 10, 26), Color.FromArgb(36, 62, 118), 90f))
-                g.FillRectangle(sky, 0, 0, Width, 300);
-            Glow(g, VanishX, 250, 620, 190, Color.FromArgb(120, 120, 165, 235));
-            Stands(g, random);
-            Field(g, random);
-            foreach (float x in new float[] { 560, 948 }) Lights(g, x, 74);
-            Posts(g);
-            Football(g);
+            pen.StartCap = pen.EndCap = LineCap.Round;
+            pen.LineJoin = LineJoin.Round;
+            Cross(g, pen, 28, 190, 26);
+            Run(g, pen, new PointF(18, 420), new PointF(18, 360), new PointF(52, 360), new PointF(52, 292), 0, -1);
+            Ring(g, pen, 36, 556, 16);
+            Ring(g, pen, 1238, 193, 13);
+            Run(g, pen, new PointF(1238, 212), new PointF(1238, 282), new PointF(1248, 272), new PointF(1248, 346), 0, 1);
+            Cross(g, pen, 1226, 470, 26);
+            g.DrawLine(pen, 1239, 520, 1239, 600);
+            Ring(g, pen, 430, 58, 15);
+            g.DrawLine(pen, 470, 60, 620, 60);
+            Run(g, pen, new PointF(620, 60), new PointF(680, 60), new PointF(680, 26), new PointF(732, 26), 1, 0);
+            Cross(g, pen, 820, 30, 24);
+            g.DrawLine(pen, 890, 70, 980, 70);
         }
 
-        // Two rings of seats with the crowd as dots.
-        static void Stands(Graphics g, Random random)
+        public static void Cross(Graphics g, Pen pen, float x, float y, float size)
         {
-            float[][] rings = { new float[] { 128, 196 }, new float[] { 206, Horizon + 8 } };
-            foreach (float[] ring in rings)
-            {
-                PointF[] shape =
-                {
-                    new PointF(-20, ring[0] - 64), new PointF(260, ring[0] - 8), new PointF(VanishX, ring[0] + 14), new PointF(Width + 20, ring[0] - 30),
-                    new PointF(Width + 20, ring[1] + 12), new PointF(-20, ring[1] + 12)
-                };
-                using (LinearGradientBrush brush = new LinearGradientBrush(new RectangleF(0, ring[0] - 70, Width, ring[1] - ring[0] + 90), Color.FromArgb(17, 24, 46), Color.FromArgb(30, 41, 74), 90f))
-                    g.FillPolygon(brush, shape);
-                using (Pen rail = new Pen(Color.FromArgb(150, 150, 185, 235), 1.6f)) g.DrawLines(rail, new PointF[] { shape[0], shape[1], shape[2], shape[3] });
-            }
-            Color[] crowd = { Color.FromArgb(214, 60, 48), Color.FromArgb(240, 240, 244), Color.FromArgb(70, 116, 210), Color.FromArgb(255, 196, 46), Color.FromArgb(120, 132, 160) };
-            for (int i = 0; i < 5200; i++)
-            {
-                float x = (float)random.NextDouble() * Width, y = 92 + (float)random.NextDouble() * 172;
-                float rim = x < 260 ? 128 - 64 + 56 * (x + 20) / 280 : x < VanishX ? 120 + 22 * (x - 260) / (VanishX - 260) : 142 - 44 * (x - VanishX) / (Width - VanishX);
-                if (y < rim + 5 || y > rim + 62 && y < rim + 84) continue;
-                using (SolidBrush dot = new SolidBrush(Color.FromArgb(50 + random.Next(120), crowd[random.Next(crowd.Length)]))) g.FillEllipse(dot, x, y, 2.3f, 2.3f);
-            }
+            g.DrawLine(pen, x, y, x + size, y + size);
+            g.DrawLine(pen, x + size, y, x, y + size);
         }
 
-        static float X(float across, float y) { return VanishX + across * (y - Horizon + 26) / 100; }
+        static void Ring(Graphics g, Pen pen, float x, float y, float radius) { g.DrawEllipse(pen, x - radius, y - radius, radius * 2, radius * 2); }
 
-        static void Field(Graphics g, Random random)
+        // A route with an arrow. The last two say where it points.
+        public static void Run(Graphics g, Pen pen, PointF from, PointF bend, PointF bend2, PointF to, float dx, float dy)
         {
-            Rectangle ground = new Rectangle(0, (int)Horizon, Width, Height - (int)Horizon);
-            using (LinearGradientBrush grass = new LinearGradientBrush(ground, Color.FromArgb(38, 104, 52), Color.FromArgb(20, 74, 34), 90f)) g.FillRectangle(grass, ground);
-            // Bands of 5 yards, wider the closer they are.
-            float y = Horizon;
-            for (int i = 0; y < Height; i++)
-            {
-                float next = Horizon + 3 + 1.6f * (i + 1) + 1.9f * (i + 1) * (i + 1);
-                if (i % 2 == 0) using (SolidBrush band = new SolidBrush(Color.FromArgb(34, 190, 255, 150))) g.FillRectangle(band, 0, y, Width, next - y);
-                float depth = (y - Horizon) / (Height - Horizon);
-                using (Pen line = new Pen(Color.FromArgb(90 + (int)(130 * depth), 255, 255, 255), .8f + 5 * depth)) g.DrawLine(line, X(-330, y), y, X(330, y), y);
-                // Four short marks between two lines, in two rows.
-                for (int mark = 1; mark < 5 && next - y > 6; mark++)
-                {
-                    float at = y + (next - y) * mark / 5, size = 9 * (at - Horizon + 26) / 100;
-                    using (Pen pen = new Pen(Color.FromArgb(150, 255, 255, 255), .6f + 3 * depth))
-                        foreach (float side in new float[] { -52, 52 }) g.DrawLine(pen, X(side, at) - size / 2, at, X(side, at) + size / 2, at);
-                }
-                y = next;
-            }
-            using (Pen edge = new Pen(Color.FromArgb(200, 255, 255, 255), 3))
-                foreach (float side in new float[] { -330, 330 }) g.DrawLine(edge, X(side, Horizon), Horizon, X(side, Height), Height);
-            for (int i = 0; i < 2600; i++)
-            {
-                float at = Horizon + (float)Math.Pow(random.NextDouble(), .7) * (Height - Horizon), x = (float)random.NextDouble() * Width;
-                using (Pen blade = new Pen(Color.FromArgb(38, random.Next(2) == 0 ? Color.Black : Color.FromArgb(180, 255, 150)), 1)) g.DrawLine(blade, x, at, x + 1, at - 2 - 5 * (at - Horizon) / Height);
-            }
-            Glow(g, VanishX + 40, 470, 520, 190, Color.FromArgb(70, 225, 255, 215));
-        }
-
-        static void Lights(Graphics g, float x, float y)
-        {
-            using (Pen pole = new Pen(Color.FromArgb(24, 30, 50), 7)) g.DrawLine(pole, x, y, x, 150);
-            Glow(g, x, y, 230, 170, Color.FromArgb(150, 205, 226, 255));
-            using (SolidBrush frame = new SolidBrush(Color.FromArgb(28, 36, 60))) g.FillRectangle(frame, x - 48, y - 20, 96, 40);
-            for (int row = 0; row < 3; row++)
-                for (int i = 0; i < 7; i++)
-                {
-                    float cx = x - 39 + i * 13, cy = y - 12 + row * 12;
-                    Glow(g, cx, cy, 10, 10, Color.FromArgb(220, 255, 255, 240));
-                    using (SolidBrush bulb = new SolidBrush(Color.White)) g.FillEllipse(bulb, cx - 3.4f, cy - 3.4f, 6.8f, 6.8f);
-                }
-        }
-
-        static void Posts(Graphics g)
-        {
-            foreach (Pen pen in new Pen[] { new Pen(Color.FromArgb(120, 70, 0), 6), new Pen(Color.FromArgb(255, 206, 60), 3.6f) })
-                using (pen)
-                {
-                    pen.StartCap = pen.EndCap = LineCap.Round;
-                    pen.LineJoin = LineJoin.Round;
-                    g.DrawLine(pen, VanishX, Horizon + 8, VanishX, 222);
-                    g.DrawLines(pen, new PointF[] { new PointF(VanishX - 46, 118), new PointF(VanishX - 46, 222), new PointF(VanishX + 46, 222), new PointF(VanishX + 46, 118) });
-                }
-        }
-
-        static GraphicsPath Shape(float length, float girth)
-        {
-            GraphicsPath path = new GraphicsPath();
-            path.AddBezier(-length, 0, -length * .62f, -girth * 1.12f, -length * .3f, -girth * 1.3f, 0, -girth * 1.3f);
-            path.AddBezier(0, -girth * 1.3f, length * .3f, -girth * 1.3f, length * .62f, -girth * 1.12f, length, 0);
-            path.AddBezier(length, 0, length * .62f, girth * 1.12f, length * .3f, girth * 1.3f, 0, girth * 1.3f);
-            path.AddBezier(0, girth * 1.3f, -length * .3f, girth * 1.3f, -length * .62f, girth * 1.12f, -length, 0);
-            path.CloseFigure();
-            return path;
-        }
-
-        // A ball on a tee, close to the camera.
-        static void Football(Graphics g)
-        {
-            const float x = 800, y = 400;
-            Glow(g, x + 6, 556, 150, 30, Color.FromArgb(210, 0, 12, 0));
-            using (LinearGradientBrush tee = new LinearGradientBrush(new RectangleF(x - 50, 520, 100, 44), Color.FromArgb(255, 120, 40), Color.FromArgb(150, 44, 6), 90f))
-                g.FillPolygon(tee, new PointF[] { new PointF(x - 20, 522), new PointF(x + 28, 522), new PointF(x + 56, 560), new PointF(x - 46, 560) });
-            GraphicsState state = g.Save();
-            g.TranslateTransform(x, y);
-            g.RotateTransform(-76);
-            using (GraphicsPath ball = Shape(138, 62))
-            {
-                using (PathGradientBrush leather = new PathGradientBrush(ball))
-                {
-                    leather.CenterPoint = new PointF(34, -30);
-                    leather.CenterColor = Color.FromArgb(206, 112, 58);
-                    leather.SurroundColors = new Color[] { Color.FromArgb(66, 24, 10) };
-                    g.FillPath(leather, ball);
-                }
-                g.SetClip(ball);
-                Random random = new Random(7);
-                using (SolidBrush pebble = new SolidBrush(Color.FromArgb(30, 30, 8, 0)))
-                    for (int i = 0; i < 1500; i++) g.FillEllipse(pebble, -138 + (float)random.NextDouble() * 276, -82 + (float)random.NextDouble() * 164, 2.4f, 2.4f);
-                foreach (float side in new float[] { -1, 1 })
-                    using (Pen band = new Pen(Color.FromArgb(232, 240, 238, 230), 13)) g.DrawArc(band, side > 0 ? 58 : -86, -92, 28, 184, side > 0 ? -90 : 90, 180);
-                using (Pen seam = new Pen(Color.FromArgb(150, 40, 12, 4), 2)) g.DrawArc(seam, -150, -34, 300, 60, 180, 180);
-                Glow(g, 40, -46, 74, 26, Color.FromArgb(90, 255, 232, 205));
-                g.ResetClip();
-                using (Pen rim = new Pen(Color.FromArgb(130, 205, 226, 255), 2)) g.DrawPath(rim, ball);
-            }
-            using (Pen lace = new Pen(Color.FromArgb(245, 243, 236), 5))
-            {
-                lace.StartCap = lace.EndCap = LineCap.Round;
-                g.DrawLine(lace, -44, -32, 44, -32);
-                for (int i = 0; i < 7; i++) g.DrawLine(lace, -42 + i * 14, -43, -42 + i * 14, -21);
-            }
-            g.Restore(state);
+            float tip = pen.Width * 3.5f;
+            g.DrawBezier(pen, from, bend, bend2, to);
+            g.DrawLines(pen, new PointF[] { new PointF(to.X - (dx + dy) * tip, to.Y - (dx + dy) * tip), to,
+                                            new PointF(to.X - (dx - dy) * tip, to.Y - (dy - dx) * tip) });
         }
     }
 }

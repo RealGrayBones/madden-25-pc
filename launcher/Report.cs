@@ -6,7 +6,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.Win32;
 
 namespace Madden25
 {
@@ -54,13 +53,14 @@ namespace Madden25
             StringBuilder text = new StringBuilder();
             text.AppendLine("Madden 25 PC port " + Updater.CurrentText);
             text.AppendLine("Windows: " + Windows());
-            text.AppendLine("Processor: " + Machine(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString") + ", " + Environment.ProcessorCount + " threads");
+            text.AppendLine("Processor: " + Hardware.Read(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString") + ", " + Environment.ProcessorCount + " threads");
             for (int i = 0; i < 10; i++)
             {
-                string key = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\" + i.ToString("0000");
-                string name = Machine(key, "DriverDesc");
-                if (name != "unknown") text.AppendLine("Graphics: " + name + ", driver " + Machine(key, "DriverVersion"));
+                string key = Hardware.CardKey(i);
+                string name = Hardware.Read(key, "DriverDesc");
+                if (name != "unknown") text.AppendLine("Graphics: " + name + ", driver " + Hardware.Read(key, "DriverVersion"));
             }
+            text.AppendLine("Preset: " + settings.PresetName);
             text.AppendLine("Resolution: " + settings.Resolution);
             text.AppendLine("Display: " + settings.Display);
             text.AppendLine("Frame rate: " + settings.FrameRate);
@@ -72,20 +72,7 @@ namespace Madden25
         static string Windows()
         {
             const string key = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
-            return Machine(key, "ProductName") + " " + Machine(key, "DisplayVersion") + ", build " + Machine(key, "CurrentBuildNumber");
-        }
-
-        static string Machine(string key, string name)
-        {
-            try
-            {
-                using (RegistryKey opened = Registry.LocalMachine.OpenSubKey(key))
-                {
-                    object value = opened == null ? null : opened.GetValue(name);
-                    return value == null ? "unknown" : Convert.ToString(value).Trim();
-                }
-            }
-            catch (Exception) { return "unknown"; }
+            return Hardware.Read(key, "ProductName") + " " + Hardware.Read(key, "DisplayVersion") + ", build " + Hardware.Read(key, "CurrentBuildNumber");
         }
 
         // A file that is missing or cannot be read must not stop the report.

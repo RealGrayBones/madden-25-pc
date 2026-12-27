@@ -20,9 +20,11 @@ namespace Madden25
         [DllImport("xinput1_4.dll")] static extern int XInputGetState(int user, out State state);
 
         const int Stick = 18000, Again = 12, Repeat = 4;
-        static readonly Keys[] Order = { Keys.Up, Keys.Down, Keys.Left, Keys.Right, Keys.Enter, Keys.Escape };
-        readonly int[] held = new int[6];
+        static readonly Keys[] Order = { Keys.Up, Keys.Down, Keys.Left, Keys.Right, Keys.Enter, Keys.Escape, Keys.PageUp, Keys.PageDown };
+        readonly int[] held = new int[8];
         bool missing;
+        // The player uses a controller, and not the keyboard or the mouse.
+        public static bool InUse;
         int wait;
 
         // The keys that the controllers press now. Directions repeat while they are held. Call it every 40 ms.
@@ -32,7 +34,7 @@ namespace Madden25
             // Asking for a controller that is not there is slow, so ask less often then.
             if (missing || wait-- > 0) return keys;
             bool any = false;
-            bool[] down = new bool[6];
+            bool[] down = new bool[8];
             try
             {
                 for (int user = 0; user < 4; user++)
@@ -46,6 +48,8 @@ namespace Madden25
                     down[3] |= (state.Buttons & 8) != 0 || state.LeftX > Stick;
                     down[4] |= (state.Buttons & 0x1000) != 0;
                     down[5] |= (state.Buttons & 0x2000) != 0;
+                    down[6] |= (state.Buttons & 0x100) != 0;  // LB
+                    down[7] |= (state.Buttons & 0x200) != 0;  // RB
                 }
             }
             catch (DllNotFoundException) { missing = true; }

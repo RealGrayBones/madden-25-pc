@@ -15,7 +15,7 @@ struct State {
   int display = 0;     // Borderless, fullscreen, window
   int edges = 0;       // Off, on, strong
   int textures = 1;    // Original, medium, high
-  int frame_rate = 1;  // 30, 60, 90, 120
+  int frame_rate = 1;  // 30, 60, 90, 120, or -1 for another number
   int vsync = 1;
   int show_fps = 0;
   int vibration = 1;
@@ -78,7 +78,10 @@ class View {
       Row("Texture detail", state.textures, {"Original", "Medium", "High"});
       Row("Frame rate", state.frame_rate, {"30", "60", "90", "120"});
       ImGui::SetCursorPosX(330 * s_);
-      Note("90 and 120 are experimental. Expect bugs.", state.frame_rate > 1 ? kAccent : kDim);
+      if (state.frame_rate < 0)
+        Note("You set another number in the launcher. Picking one here replaces it.", kAccent);
+      else
+        Note("90 and 120 are experimental. Expect bugs.", state.frame_rate > 1 ? kAccent : kDim);
       Row("VSync", state.vsync, {"Off", "On"});
       ImGui::SameLine();
       Note("Off: faster, but can tear", state.vsync == 0 ? kAccent : kDim);

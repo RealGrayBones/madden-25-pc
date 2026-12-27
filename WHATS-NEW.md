@@ -1,3 +1,31 @@
+# Version 0.3.0-beta.1
+
+This version gives the launcher a new look based on the Madden 25 menus. You can now manage your saves in it, and it picks the graphics settings for you.
+
+## New
+
+- **New launcher design**: it looks like the menus of Madden 25 now.
+- **Saves**: back up, restore, share, import and delete your saves in the launcher.
+- **Automatic backups**: your saves are backed up after every game. The last 10 are kept.
+- **Automatic graphics**: the launcher picks the settings that fit your graphics card and monitor.
+- **Any frame rate**: choose **Other** and type a number from 30 to 240. Anything above 60 is still experimental.
+- **Repair**: a button under Game files that gets the files again and rebuilds the game.
+- **Free up space**: a button under Game files that removes old logs and build files.
+- **Automatic updates**: new versions can install by themselves when you open the launcher. It is off unless you turn it on.
+
+## Changed
+
+- The launcher shows you the settings before your first game.
+- The launcher shows keyboard keys or controller buttons, depending on what you use.
+- You can no longer choose your own background picture.
+
+## Known problems
+
+- The first letter of the name under the player you control can look broken.
+- The brick wall at the end zone of the Lions' stadium flickers on one PC.
+- A player's uniform can flicker black very briefly.
+- Nobody has reported a test on an AMD or Intel graphics card yet.
+
 # Version 0.2.3
 
 A small hotfix for 0.2.2. This fixes the default resolution settings on first time runs.

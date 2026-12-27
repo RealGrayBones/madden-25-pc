@@ -62,7 +62,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 ### Graphics
 
 - **720/1080p, 1440p and 4K**, drawn at that resolution. 4K is currently experimental
-- **30/60, 90 or 120 FPS**. Anything above 60 is currently experimental
+- **30/60, 90 or 120 FPS**, or any other number from 30 to 240. Anything above 60 is currently experimental
 - Borderless, fullscreen or a window
 - VSync
 - Smooth edges and sharper textures
@@ -79,11 +79,12 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 - Takes your ISO, gets missing build tools, builds the game and starts it
 - Updates itself and shows what is new
-- Low, Medium and High presets
+- Picks the settings for your graphics card and monitor, or lets you choose
+- Backs up your saves after every game, and can restore, share and import them
+- Repairs the installation and frees up space
 - Works with a mouse, a keyboard or a controller
 - **Report a problem** puts your logs into one zip for GitHub
 - A button for the project's Discord server
-- Your own background picture
 
 ### Extras
 
@@ -98,11 +99,11 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | Menus | Works | |
 | Play Now | Works | |
 | Franchise Mode | Works | |
-| Saving | Works | |
+| Saving | Works | The launcher backs up your saves after every game |
 | 720p, 1080p & 1440p | Works | |
 | 4K | Experimental | |
 | 30/60 FPS | Works | 60 is the normal choice |
-| 90 and 120 FPS | Experimental | |
+| Above 60 FPS | Experimental | 90 and 120 are the most tested |
 | VSync | Works | |
 | Keyboard | Works | A few button pictures do not change to keys yet in certain menus |
 | Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 |
@@ -153,10 +154,11 @@ If Visual Studio with C++ and LLVM 22 or newer are already installed, it uses th
 
 ## Updating
 
-Press **Check for updates** in the launcher. Your ISO, saves and settings stay, and the replaced files are kept
+The launcher tells you when there is a new version. To ask by hand, open **What's new** on its first page. Your ISO, saves and settings stay, and the replaced files are kept
 in `backup\`. Some updates build the game again, which takes a few minutes.
 
 To get test versions early, set **Updates** to **Beta** in the launcher's settings. They can have more bugs.
+With **By itself**, new versions install when you open the launcher.
 
 Version 0.1.0 has no update button. Download the newest zip, copy everything in it into your Madden
 folder, replace the files and run `Setup.cmd` again.
@@ -171,7 +173,7 @@ The launcher has the main settings. Press **F1** in the game for the rest.
 | Medium | 1080p | 60 |
 | High | 1440p | 60 |
 
-- The launcher starts at 1080p on a 1080p monitor and at 1440p on a bigger one. A resolution above your monitor's is
+- **Automatic** picks one of these for your graphics card and monitor. A resolution above your monitor's is
   slower and only looks a bit sharper.
 - Resolution and smooth edges need a restart. The F1 menu has a button for it.
 - The F1 menu does not pause the game, so pause first. Use the mouse, or Tab, the arrow keys and Space.
@@ -243,6 +245,12 @@ This can appear because `Madden 25.exe` has no paid signature. Press **More info
 **Run anyway**. If you would rather not, double-click `Setup.cmd`: it makes the same launcher on your PC from the
 source code in `launcher\`.
 
+**The build keeps failing, or files are missing.**
+Open **Game files** in the launcher and press **Repair**. It keeps your ISO, saves and settings.
+
+**Where are my save backups?**
+In `backup\saves\`. The **Saves** page of the launcher restores them.
+
 **How do I report a problem?**
 Open **Game files** in the launcher and press **Report a problem**. It makes a zip in `reports\` with the logs of
 your last two starts, your settings and your hardware. It has no folder names, saves or game files, and nothing is
@@ -280,10 +288,11 @@ The launcher runs these scripts from `tools\`. You can also run them in PowerShe
 - [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), the recompiler and engine that this port is built on
 - [Xenia](https://github.com/xenia-canary/xenia-canary), whose graphics shaders the engine uses
 - [SDL](https://github.com/libsdl-org/SDL) and [Dear ImGui](https://github.com/ocornut/imgui)
-- The Anton font, for the launcher's big letters
+- The Saira font, for the launcher, and the Anton font, for the key pictures in the game
 - Everyone who tests the game and sends reports
 
 ## License
 
 GPL-2.0-or-later, see [LICENSE](LICENSE). The changes in `patches/` apply to the ReXGlue SDK and are offered under
-the SDK's own BSD 3-Clause license. The Anton font is under the SIL Open Font License (`launcher/Anton-OFL.txt`).
+the SDK's own BSD 3-Clause license. The Saira and Anton fonts are under the SIL Open Font License (`launcher/Saira-OFL.txt`,
+`launcher/Anton-OFL.txt`).
