@@ -103,9 +103,9 @@ namespace Madden25
         Point lastMouse = MousePosition;
         FlatButton start;
         Caption picked, rateHint;
-        Sheet rateSheet;
-        TextBox rateBox;
+        readonly RateChoice rate = new RateChoice();
         bool installAlone;
+        readonly Tick autoUpdate = new Tick(), beta = new Tick();
         int activated;
         readonly ProgressLine progress = new ProgressLine();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -220,16 +220,10 @@ namespace Madden25
         void AddChoices(string title, int row, string[] names, Action<int> chosen, int selected, string hint)
         {
             AddName(title, row);
-            AddGroup(title, row, 228, names, chosen, selected);
-            if (hint != "") AddHint(hint, row, 228 + names.Length * 118 + 8);
-        }
-
-        void AddGroup(string title, int row, float x, string[] names, Action<int> chosen, int selected)
-        {
             Sheet group = new Sheet();
             group.AccessibleName = title;
             group.Dark = true;
-            Place(group, x, RowTop(row), names.Length * 118 - 8, 44);
+            Place(group, 228, RowTop(row), names.Length * 118 - 8, 44);
             for (int i = 0; i < names.Length; i++)
             {
                 int index = i;
@@ -242,6 +236,15 @@ namespace Madden25
                 choices.Add(choice);
             }
             settingsPage.Controls.Add(group);
+            if (hint != "") AddHint(hint, row, 228 + names.Length * 118 + 8);
+        }
+
+        void AddTick(Tick tick, string text, int row, float x, MethodInvoker changed)
+        {
+            tick.Text = text;
+            Place(tick, x, RowTop(row), 46 + Lettering.Measure(text, 12) + 14, 44);
+            tick.CheckedChanged += delegate { if (!loading) changed(); };
+            settingsPage.Controls.Add(tick);
         }
 
         FlatButton AddButton(Control sheet, string text, int x, int y, int width, MethodInvoker click)
@@ -267,78 +270,48 @@ namespace Madden25
 
         static readonly string[] Graphics = { "Automatic", "Low", "Medium", "High", "Custom" };
         static readonly string[] OffOn = { "Off", "On" };
-        static readonly string[] Channels = { "Normal", "Beta" };
-        static readonly string[] Installs = { "Ask me", "By itself" };
         static readonly string[] FrameRates = { "30", "60", "90", "120", "Other" };
 
         bool HasOwnRate { get { return Array.IndexOf(Settings.FrameRates, settings.FrameRate) < 0; } }
 
         void ChooseRate(int i)
         {
-            if (i == Settings.FrameRates.Length)
-            {
-                // Changes nothing until there is another number.
-                ShowRate(true);
-                return;
-            }
             settings.Automatic = false;
             settings.FrameRate = Settings.FrameRates[i];
             Chosen();
         }
 
-        // A number of the player's own, between two buttons for a controller.
-        void BuildRate()
+        // The last button of the row becomes the number.
+        void BuildRate(Control group)
         {
-            rateSheet = new Sheet();
-            rateSheet.Dark = true;
-            Place(rateSheet, 228 + 5 * 118 + 8, RowTop(2), 270, 44);
-            AddButton(rateSheet, "-", 0, 0, 44, delegate { StepRate(-5); }).AccessibleName = "Fewer pictures per second";
-            AddButton(rateSheet, "+", 126, 0, 44, delegate { StepRate(5); }).AccessibleName = "More pictures per second";
-            Caption limits = MakeCaption(Settings.Slowest + " to " + Settings.Fastest, 14, Theme.Dim, 180, 0, 90, 44);
-            limits.OnPanel = true;
-            rateSheet.Controls.Add(limits);
-            rateBox = new TextBox();
-            rateBox.BorderStyle = BorderStyle.None;
-            rateBox.BackColor = Theme.Key;
-            rateBox.ForeColor = Theme.Text;
-            rateBox.TextAlign = HorizontalAlignment.Center;
-            rateBox.MaxLength = 3;
-            rateBox.Font = Theme.Font(20, FontStyle.Bold);
-            rateBox.AccessibleName = "Pictures per second";
-            rateBox.SetBounds(Theme.Px(50), (Theme.Px(44) - rateBox.PreferredHeight) / 2, Theme.Px(70), rateBox.PreferredHeight);
-            rateBox.TextChanged += delegate { if (!loading && Settings.IsFrameRate(rateBox.Text)) SetRate(rateBox.Text); };
-            rateBox.Leave += delegate { WriteRate(); };
-            rateSheet.Controls.Add(rateBox);
-            settingsPage.Controls.Add(rateSheet);
-        }
-
-        void WriteRate()
-        {
-            bool before = loading;
-            loading = true;
-            rateBox.Text = settings.FrameRate;
-            loading = before;
+            Choice last = (Choice)group.Controls[group.Controls.Count - 1];
+            Place(group, 228, RowTop(2), 4 * 118 + RateChoice.Wide, 44);
+            rate.Text = last.Text;
+            rate.SetBounds(last.Left, 0, last.Width, last.Height);
+            choices[choices.IndexOf(last)] = rate;
+            last.Dispose();
+            group.Controls.Add(rate);
+            rate.CheckedChanged += delegate { if (rate.Checked && !loading) ShowRate(true); };
+            rate.Picked += SetRate;
+            rate.ModeChanged += delegate { ShowRate(rate.Checked); };
         }
 
         void ShowRate(bool own)
         {
-            rateSheet.Visible = own;
-            rateHint.Visible = !own;
-            if (own && !rateBox.Focused) WriteRate();
+            if (!rate.Busy) rate.Value = int.Parse(settings.FrameRate);
+            rate.Width = Theme.Px(own ? RateChoice.Wide : 110);
+            rate.Parent.Width = rate.Right;
+            rateHint.Text = !own ? "Above 60 is experimental. Expect bugs."
+                          : rate.Adjusting ? "Left and right change it. Press " + (Pad.InUse ? "A" : "Enter") + " when done."
+                          : "Any number from " + Settings.Slowest + " to " + Settings.Fastest + ". Above 60 is experimental.";
+            Place(rateHint, own ? 228 + 4 * 118 + RateChoice.Wide + 16 : 228 + 5 * 118 + 8, RowTop(2), own ? 212 : 278, 44);
         }
 
-        void StepRate(int by)
-        {
-            int rate = int.Parse(settings.FrameRate) + by;
-            SetRate(Math.Max(Settings.Slowest, Math.Min(Settings.Fastest, rate)).ToString());
-            WriteRate();
-        }
-
-        // Also a number that has a button of its own, so that typing 120 does not close the box.
-        void SetRate(string rate)
+        // Also a number that has a button of its own, so that the arrows can pass it.
+        void SetRate(int wanted)
         {
             settings.Automatic = false;
-            settings.FrameRate = rate;
+            settings.FrameRate = wanted.ToString();
             Guard(settings.Save);
             loading = true;
             foreach (Choice choice in choices) if (choice.Text == settings.PresetName) choice.Checked = true;
@@ -352,9 +325,9 @@ namespace Madden25
             updates.More = release != null ? release.Version + " is ready" : "Version " + Updater.CurrentText;
         }
 
-        void ChooseChannel(int channel)
+        void ChooseBeta()
         {
-            settings.Beta = channel == 1;
+            settings.Beta = beta.Checked;
             // What was found can be a test version that is not wanted any more.
             release = null;
             ShowUpdateTile();
@@ -381,14 +354,16 @@ namespace Madden25
             string[] chosen =
             {
                 settings.PresetName, settings.Resolution, DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))],
-                HasOwnRate ? "Other" : settings.FrameRate, OffOn[settings.VSync ? 1 : 0], Channels[settings.Beta ? 1 : 0], Installs[settings.AutoUpdate ? 1 : 0]
+                HasOwnRate ? "Other" : settings.FrameRate, OffOn[settings.VSync ? 1 : 0]
             };
-            if (rateSheet != null) ShowRate(HasOwnRate);
+            if (rate.Parent != null) ShowRate(HasOwnRate);
             loading = true;
             try
             {
                 foreach (Choice choice in choices)
                     if (Array.IndexOf(chosen, choice.Text) >= 0) choice.Checked = true;
+                autoUpdate.Checked = settings.AutoUpdate;
+                beta.Checked = settings.Beta;
             }
             finally { loading = false; }
         }
@@ -467,18 +442,19 @@ namespace Madden25
                        delegate(int i) { settings.Automatic = false; settings.Resolution = Settings.Resolutions[i]; Chosen(); }, Array.IndexOf(Settings.Resolutions, settings.Resolution), "4K is experimental. Expect bugs.");
             AddChoices("Frame rate", 2, FrameRates, ChooseRate, 0, "Above 60 is experimental. Expect bugs.");
             rateHint = (Caption)settingsPage.Controls[settingsPage.Controls.Count - 1];
-            BuildRate();
+            BuildRate(settingsPage.Controls[settingsPage.Controls.Count - 2]);
             AddChoices("Display", 3, DisplayNames,
                        delegate(int i) { settings.Display = Displays[i]; Chosen(); }, Math.Max(0, Array.IndexOf(Displays, settings.Display)), "");
             AddChoices("VSync", 4, OffOn, delegate(int i) { settings.VSync = i == 1; Chosen(); }, settings.VSync ? 1 : 0, "Off ignores your monitor's limit, but the picture can tear.");
-            AddChoices("Updates", 5, Channels, ChooseChannel, settings.Beta ? 1 : 0, "");
-            AddGroup("Installing updates", 5, 500, Installs, delegate(int i)
+            AddName("Updates", 5);
+            AddTick(autoUpdate, "Automatic updates", 5, 220, delegate
             {
-                settings.AutoUpdate = i == 1;
+                settings.AutoUpdate = autoUpdate.Checked;
                 Chosen();
                 if (settings.AutoUpdate) status.Text = "New versions install when you open the launcher.";
-            }, settings.AutoUpdate ? 1 : 0);
-            AddHint("Beta gets test versions early.", 5, 756);
+            });
+            AddTick(beta, "Beta releases", 5, 452, ChooseBeta);
+            AddHint("Beta releases come early and can have more bugs.", 5, 648);
             AddName("Launcher", 6);
             AddButton(settingsPage, "Make a shortcut", 228, RowTop(6), 176, delegate { Shortcut.Create(self); status.Text = "The shortcut is on your desktop."; });
             AddHint("Puts the launcher on your desktop.", 6, 420);
@@ -572,9 +548,8 @@ namespace Madden25
         protected override bool ProcessCmdKey(ref Message message, Keys key)
         {
             Uses(false);
-            // Typing a number
-            if (rateBox.Focused && key != Keys.Escape && key != Keys.Up && key != Keys.Down && key != Keys.PageUp && key != Keys.PageDown)
-                return key == Keys.Enter || base.ProcessCmdKey(ref message, key);
+            // Windows presses only buttons with Enter.
+            if (key == Keys.Enter && (ActiveControl is Tick || ActiveControl is Choice)) return Press(key);
             if (key == Keys.Q) key = Keys.PageUp;
             if (key == Keys.E) key = Keys.PageDown;
             return key == Keys.Up || key == Keys.Down || key == Keys.Left || key == Keys.Right || key == Keys.Escape || key == Keys.PageUp || key == Keys.PageDown
@@ -586,6 +561,7 @@ namespace Madden25
         {
             Control at = ActiveControl;
             while (at is ContainerControl && ((ContainerControl)at).ActiveControl != null) at = ((ContainerControl)at).ActiveControl;
+            if (at == rate && rate.Takes(key)) return true;
             if (key == Keys.PageUp || key == Keys.PageDown)
             {
                 int tab = Math.Max(0, Array.IndexOf(Tabbed, page)) + (key == Keys.PageDown ? 1 : -1);
@@ -603,6 +579,7 @@ namespace Madden25
             {
                 if (at is Button && at.Enabled) ((Button)at).PerformClick();
                 else if (at is Choice && at.Enabled) ((Choice)at).PerformClick();
+                else if (at is Tick && at.Enabled) ((Tick)at).Checked = !((Tick)at).Checked;
             }
             else if (!ScrollNews(at, key) && !ScrollRows(at, key)) MoveFocus(at, key);
             return true;
@@ -658,7 +635,7 @@ namespace Madden25
             foreach (Control control in parent.Controls)
             {
                 if (!control.Visible || !control.Enabled) continue;
-                if (control is Tile || control is ListRow || control is FlatButton || control is Choice) all.Add(control);
+                if (control is Tile || control is ListRow || control is FlatButton || control is Choice || control is Tick) all.Add(control);
                 else Collect(control, all);
             }
         }
@@ -755,7 +732,7 @@ namespace Madden25
             tabs.Open = page == Page.Space ? Array.IndexOf(Tabbed, Page.Files) : Math.Max(0, Array.IndexOf(Tabbed, page));
             hints.Text = page == Page.Home ? "Quit" : "Back";
             foreach (Choice choice in choices) choice.Enabled = !busy;
-            rateSheet.Enabled = !busy;
+            autoUpdate.Enabled = beta.Enabled = !busy;
             isoTile.Enabled = repair.Enabled = space.Enabled = !busy;
             progress.Visible = updating || job != null && job.Kind != JobKind.Game;
             bool hadFocus = play.Focused;
@@ -881,12 +858,12 @@ namespace Madden25
             if (asking || job != null) return;
             asking = true;
             if (clicked) status.Text = "Checking for updates...";
-            bool beta = settings.Beta;
-            InBackground(delegate { return Updater.Find(beta); }, delegate(object found, Exception error)
+            bool early = settings.Beta;
+            InBackground(delegate { return Updater.Find(early); }, delegate(object found, Exception error)
             {
                 asking = false;
                 if (error != null || found == null) opening = false;
-                if (beta != settings.Beta) { CheckForUpdates(clicked); return; }
+                if (early != settings.Beta) { CheckForUpdates(clicked); return; }
                 release = (Release)found;
                 if (release != null)
                 {

@@ -157,8 +157,8 @@ If Visual Studio with C++ and LLVM 22 or newer are already installed, it uses th
 The launcher tells you when there is a new version. To ask by hand, open **What's new** on its first page. Your ISO, saves and settings stay, and the replaced files are kept
 in `backup\`. Some updates build the game again, which takes a few minutes.
 
-To get test versions early, set **Updates** to **Beta** in the launcher's settings. They can have more bugs.
-With **By itself**, new versions install when you open the launcher.
+To get test versions early, tick **Beta releases** in the launcher's settings. They can have more bugs.
+With **Automatic updates** ticked, new versions install when you open the launcher.
 
 Version 0.1.0 has no update button. Download the newest zip, copy everything in it into your Madden
 folder, replace the files and run `Setup.cmd` again.

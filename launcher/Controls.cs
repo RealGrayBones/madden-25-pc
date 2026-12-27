@@ -156,8 +156,178 @@ namespace Madden25
             Theme.Smooth(e.Graphics);
             Theme.Fill(e.Graphics, ClientRectangle, back);
             Theme.Frame(e.Graphics, ClientRectangle, Focused ? Color.White : Theme.Edge, Theme.Px(Focused ? 3 : 2));
-            RectangleF text = RectangleF.Inflate(ClientRectangle, -Theme.Px(6), 0);
-            Lettering.Draw(e.Graphics, Text, 11 * Theme.Scale, !Enabled ? Color.FromArgb(180, 187, 199) : Checked ? Theme.Ink : Theme.Text, text, StringAlignment.Center);
+            DrawName(e.Graphics, !Enabled ? Color.FromArgb(180, 187, 199) : Checked ? Theme.Ink : Theme.Text);
+        }
+        protected virtual void DrawName(Graphics g, Color color)
+        {
+            Lettering.Draw(g, Text, 11 * Theme.Scale, color, RectangleF.Inflate(ClientRectangle, -Theme.Px(6), 0), StringAlignment.Center);
+        }
+    }
+
+    // The choice of another frame rate. Once chosen it is the number itself, with an arrow on each side.
+    class RateChoice : Choice
+    {
+        public const int Wide = 178;
+        const int Arrow = 44, Step = 5;
+        readonly Timer typing = new Timer();
+        string typed = "";
+        int value = 60, over;
+        bool adjusting;
+        public event Action<int> Picked;
+        public event Action ModeChanged;
+
+        public RateChoice()
+        {
+            // Two numbers can be all, so it does not wait for a third one forever.
+            typing.Interval = 1500;
+            typing.Tick += delegate { FinishTyping(true); };
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) typing.Dispose(); base.Dispose(disposing); }
+
+        public int Value { get { return value; } set { if (this.value == value) return; this.value = value; Invalidate(); } }
+        // Left and right change the number and do not go to another button.
+        public bool Adjusting { get { return adjusting; } }
+        public bool Busy { get { return typed != ""; } }
+
+        void SetAdjusting(bool wanted)
+        {
+            if (adjusting == wanted) return;
+            adjusting = wanted;
+            Invalidate();
+            if (ModeChanged != null) ModeChanged();
+        }
+
+        void Pick(int wanted)
+        {
+            Value = Math.Max(Settings.Slowest, Math.Min(Settings.Fastest, wanted));
+            Invalidate();
+            if (Picked != null) Picked(value);
+        }
+
+        void FinishTyping(bool keep)
+        {
+            typing.Stop();
+            string number = typed;
+            typed = "";
+            if (number != "" && keep) Pick(int.Parse(number)); else Invalidate();
+        }
+
+        // True when the key was for the number.
+        public bool Takes(Keys key)
+        {
+            if (!Checked) return false;
+            bool enter = key == Keys.Enter, escape = key == Keys.Escape;
+            if (typed != "")
+            {
+                FinishTyping(!escape);
+                if (enter || escape) return true;
+            }
+            if (!adjusting)
+            {
+                if (enter) SetAdjusting(true);
+                return enter;
+            }
+            if (key == Keys.Left || key == Keys.Right) { Pick(value + (key == Keys.Left ? -Step : Step)); return true; }
+            SetAdjusting(false);
+            return enter || escape;
+        }
+
+        protected override void OnKeyPress(KeyPressEventArgs e)
+        {
+            if (e.KeyChar >= '0' && e.KeyChar <= '9' && (typed != "" || e.KeyChar != '0'))
+            {
+                Checked = true;
+                typed += e.KeyChar;
+                typing.Stop();
+                if (typed.Length == 3) FinishTyping(true); else typing.Start();
+                Invalidate();
+                e.Handled = true;
+            }
+            else if (e.KeyChar == '\b' && typed != "")
+            {
+                typed = typed.Substring(0, typed.Length - 1);
+                Invalidate();
+                e.Handled = true;
+            }
+            base.OnKeyPress(e);
+        }
+
+        int Side(int x) { return !Checked ? 0 : x < Theme.Px(Arrow) ? -1 : x >= Width - Theme.Px(Arrow) ? 1 : 0; }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            int side = e.Button == MouseButtons.Left ? Side(e.X) : 0;
+            if (side != 0) { FinishTyping(true); Pick(value + side * Step); }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (over != Side(e.X)) { over = Side(e.X); Invalidate(); }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { over = 0; base.OnMouseLeave(e); }
+        protected override void OnMouseWheel(MouseEventArgs e) { if (Checked) { FinishTyping(true); Pick(value + (e.Delta > 0 ? 1 : -1)); } base.OnMouseWheel(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { FinishTyping(true); SetAdjusting(false); Invalidate(); base.OnLostFocus(e); }
+
+        protected override void DrawName(Graphics g, Color color)
+        {
+            if (!Checked) { base.DrawName(g, color); return; }
+            float s = Theme.Scale, y = Height / 2f;
+            int arrow = Theme.Px(Arrow), edge = Theme.Px(Focused ? 3 : 2);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                bool end = value == (side < 0 ? Settings.Slowest : Settings.Fastest);
+                Rectangle area = new Rectangle(side < 0 ? edge : Width - arrow, edge, arrow - edge, Height - 2 * edge);
+                if (Enabled && !end && (over == side || adjusting)) Theme.Fill(g, area, Theme.AccentHover);
+                float x = area.X + area.Width / 2f;
+                using (Pen pen = new Pen(end ? Color.FromArgb(90, color) : color, 3.2f * s))
+                {
+                    pen.StartCap = pen.EndCap = LineCap.Round;
+                    pen.LineJoin = LineJoin.Round;
+                    g.DrawLines(pen, new PointF[] { new PointF(x - side * 3 * s, y - 6.5f * s), new PointF(x + side * 3.5f * s, y), new PointF(x - side * 3 * s, y + 6.5f * s) });
+                }
+            }
+            RectangleF middle = new RectangleF(arrow, 0, Width - 2 * arrow, Height);
+            Lettering.Draw(g, typed != "" ? typed : value + " FPS", 12 * s, color, middle, StringAlignment.Center);
+            if (typed != "") Theme.Fill(g, new Rectangle((int)(Width / 2f + Lettering.Measure(typed, 12 * s) / 2 + 3 * s), (int)(y - 9 * s), Theme.Px(2), Theme.Px(18)), color);
+        }
+    }
+
+    // A box to tick, with its name beside it.
+    class Tick : CheckBox
+    {
+        bool hover;
+        public Tick()
+        {
+            SetStyle(Theme.Painted, true);
+            Cursor = Cursors.Hand;
+            CheckedChanged += delegate { Invalidate(); };
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            float s = Theme.Scale;
+            Theme.Smooth(g);
+            Theme.Fill(g, ClientRectangle, Theme.Panel);
+            int size = Theme.Px(28);
+            Rectangle box = new Rectangle(Theme.Px(8), (Height - size) / 2, size, size);
+            Theme.Fill(g, box, !Enabled ? Checked ? Color.FromArgb(112, 88, 32) : Color.FromArgb(38, 42, 50) : Checked ? Theme.Accent : hover ? Theme.KeyHover : Theme.Key);
+            Theme.Frame(g, box, Focused ? Color.White : Theme.Edge, Theme.Px(Focused ? 3 : 2));
+            if (Checked)
+                using (Pen pen = new Pen(Theme.Ink, 3.5f * s))
+                {
+                    pen.StartCap = pen.EndCap = LineCap.Round;
+                    pen.LineJoin = LineJoin.Round;
+                    float x = box.X, y = box.Y;
+                    g.DrawLines(pen, new PointF[] { new PointF(x + 7.5f * s, y + 14.5f * s), new PointF(x + 12 * s, y + 19 * s), new PointF(x + 20.5f * s, y + 9.5f * s) });
+                }
+            Lettering.Draw(g, Text, 12 * s, Enabled ? Theme.Text : Theme.Dim, new RectangleF(box.Right + 10 * s, 0, Width - box.Right - 10 * s, Height), StringAlignment.Near);
         }
     }
 
