@@ -203,7 +203,8 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Change:** `gpu.xenos.clear_memory_page_state_frames` spreads that over a number of frames, 60 in `tools/4-boot.ps1`. A write that the
   engine sees is still uploaded at once. One that it missed would show for at most about half a second at 120 FPS.
   The default of the engine stays 1, every frame.
-- **Tests:** four unit tests with a stand-in for the graphics card. Not measured in the game yet, and the picture has to be checked there.
+- **Tests:** four unit tests with a stand-in for the graphics card. In a match at 1440p (run-20261228-013230) a frame uploads 0.7 MB in 51
+  pieces, 119.5 FPS instead of 101.5, 1.7 % of the frames late instead of 25.7 %. The picture looked right.
 - **Files:** `src/gpu/xenos/shared_memory.*`, `xenos_settings.h`, `d3d12/command_processor.cpp`, `vulkan/command_processor.cpp`,
   `tests/unit/gpu/shared_memory_refresh_test.cpp`
 
@@ -213,6 +214,14 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
   was a little late waited 4.2 ms for the next one. They now ask for 960 at 120 FPS, the most that is a multiple of the frame rate.
 - **Change:** in the engine, the wait for the blank looked at its value at most once per millisecond. The blank wakes it now.
   The new counter `cp_wait_us` in `frames.csv` is the time in these waits, so it shows how much of a frame is work.
-- **Tests:** not measured in the game yet.
+- **Tests:** in the same match `cp_wait_us` is practically 0, so the gain comes from the 960 blanks, not from the wake.
 - **Files:** `src/gpu/xenos/command_processor.*`, `xenos_counters.h`, `xenos_graphics_driver_base.cpp`, and here `src/madden25_menu.cpp`,
   `launcher/Core.cs`
+
+## 18. Timers for the thread that records the draws
+- **Symptom:** in the scene before a match a frame often takes 13 or 21 ms, and no counter covers the time (run-20261228-013230).
+- **Change:** new counters in `frames.csv`. `cp_cpu_us` is the time that the thread really ran. `cp_interrupt_us` is in the game's own
+  interrupt code, `cp_record_us` in writing the command list, `cp_submit_us` in handing it to Windows, `cp_present_us` in handing over the
+  finished picture. `ui_present_us` is the window thread in Present.
+- **Files:** `src/gpu/xenos/xenos_counters.h`, `command_processor.cpp`, `d3d12/command_processor.cpp`, `host/presenter.cpp`,
+  `host/d3d12/d3d12_presenter.cpp`

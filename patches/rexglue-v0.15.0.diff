@@ -212,10 +212,29 @@ index e0c17a4..52d3287 100644
    std::unique_ptr<State> state_;
  };
 diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
-index f37f346..03f26e4 100644
+index f37f346..a73658b 100644
 --- a/src/gpu/xenos/command_processor.cpp
 +++ b/src/gpu/xenos/command_processor.cpp
-@@ -58,6 +58,9 @@ ReadbackResolveMode ParseReadbackResolveMode(std::string_view value) {
+@@ -42,6 +42,18 @@
+ #include <rex/utility.h>
+ #include <rex/platform/sync.h>
+ 
++#if REX_PLATFORM_WIN32
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++
++#include <intrin.h>
++#endif
++
+ namespace rex::gpu {
+ 
+ using namespace rex::xenos;
+@@ -58,6 +70,9 @@ ReadbackResolveMode ParseReadbackResolveMode(std::string_view value) {
    if (value == "full") {
      return ReadbackResolveMode::kFull;
    }
@@ -225,7 +244,7 @@ index f37f346..03f26e4 100644
    return ReadbackResolveMode::kDisabled;
  }
  
-@@ -149,8 +152,10 @@ CommandProcessor::CommandProcessor(XenosGraphicsDriverBase* graphics_system, con
+@@ -149,8 +164,10 @@ CommandProcessor::CommandProcessor(XenosGraphicsDriverBase* graphics_system, con
        register_file_(graphics_system_->GetRegisterFile()),
        worker_running_(true),
        write_ptr_index_event_(rex::platform::Event::CreateAutoResetEvent(false)),
@@ -236,7 +255,54 @@ index f37f346..03f26e4 100644
  }
  
  CommandProcessor::~CommandProcessor() = default;
-@@ -1069,15 +1074,20 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -1000,7 +1017,13 @@ bool CommandProcessor::ExecutePacketType3_INTERRUPT(memory::RingBuffer* reader,
+   for (int n = 0; n < 6; n++) {
+     if (cpu_mask & (1 << n)) {
+       if (graphics_system_) {
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++        const u64 interrupt_start = rex::Clock::GetHostTickCount();
++#endif
+         graphics_system_->DispatchInterruptCallback(1, n);
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++        REX_PERF_ADD("cp_interrupt_us", HostMicrosecondsSince(interrupt_start));
++#endif
+       }
+     }
+   }
+@@ -1015,13 +1038,32 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader,
+   {
+     static u64 last_frame_tick = 0;
+     u64 now = rex::Clock::GetHostTickCount();
++    [[maybe_unused]] i64 frame_us = 0;
+     if (last_frame_tick) {
+       u64 freq = rex::Clock::GetHostTickFrequency();
+       i64 dt_us = static_cast<i64>((now - last_frame_tick) * 1000000 / freq);
+       REX_PERF_SET("frame_time_us", dt_us);
++      frame_us = dt_us;
+       REX_PERF_SET("fps", freq / (now - last_frame_tick));
+     }
+     last_frame_tick = now;
++#if REX_PLATFORM_WIN32
++    // Time the thread really ran. The rest of the frame it was idle, waiting or blocked. Thread
++    // cycles count at the rate of the time stamp counter.
++    static u64 last_thread_cycles = 0;
++    static u64 last_tsc = 0;
++    ULONG64 thread_cycles = 0;
++    if (QueryThreadCycleTime(GetCurrentThread(), &thread_cycles)) {
++      const u64 tsc = __rdtsc();
++      if (last_tsc != 0 && tsc > last_tsc) {
++        const f64 share =
++            static_cast<f64>(thread_cycles - last_thread_cycles) / static_cast<f64>(tsc - last_tsc);
++        REX_PERF_SET("cp_cpu_us", static_cast<i64>(share * static_cast<f64>(frame_us)));
++      }
++      last_thread_cycles = thread_cycles;
++      last_tsc = tsc;
++    }
++#endif
+   }
+ #endif
+   rex::platform::Profiler::EndFrame();
+@@ -1069,15 +1111,20 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
  
    bool matched = false;
    u32 attempts = 0;
@@ -262,7 +328,7 @@ index f37f346..03f26e4 100644
      }
      ++attempts;
    };
-@@ -1126,6 +1136,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -1126,6 +1173,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
      if (!matched) {
        // The guest may wait for ring space before it writes what this packet waits on. A wait in an
        // indirect buffer publishes only up to the primary packet that started the buffer.
@@ -274,7 +340,7 @@ index f37f346..03f26e4 100644
        if (attempts == 0 && primary_reader_ != nullptr) {
          PublishReadPointer(reader == primary_reader_
                                 ? static_cast<u32>(reader->GetReadOffset() / sizeof(u32))
-@@ -1142,6 +1157,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -1142,6 +1194,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
        }
      }
    } while (!matched);
@@ -317,7 +383,7 @@ index a255c1e..a8848fd 100644
  
    /** Register writes beyond the emulated register file range, kept for dependent packet logic. */
 diff --git a/src/gpu/xenos/d3d12/command_processor.cpp b/src/gpu/xenos/d3d12/command_processor.cpp
-index 73cab1f..ceddd91 100644
+index 73cab1f..16807c8 100644
 --- a/src/gpu/xenos/d3d12/command_processor.cpp
 +++ b/src/gpu/xenos/d3d12/command_processor.cpp
 @@ -21,6 +21,7 @@
@@ -636,17 +702,17 @@ index 73cab1f..ceddd91 100644
 -    }
 -    u64 scaled_buffer_base = static_cast<u64>(scaled_resolve_buffer_index) << 30;
 -    if (scaled_address < scaled_buffer_base) {
+-      return true;
+-    }
+-    u64 source_offset = scaled_address - scaled_buffer_base;
+-
+-    gpu::d3d12::objects::DescriptorCPUGPUHandlePair downscale_descriptors[2];
+-    if (!RequestOneUseSingleViewDescriptors(2, downscale_descriptors)) {
 +    const u64 scaled_buffer_base =
 +        static_cast<u64>(texture_cache_->GetCurrentScaledResolveBufferIndex()) << 30;
 +    if (!scaled_resolve_buffer || scaled_address < scaled_buffer_base) {
        return true;
      }
--    u64 source_offset = scaled_address - scaled_buffer_base;
--
--    gpu::d3d12::objects::DescriptorCPUGPUHandlePair downscale_descriptors[2];
--    if (!RequestOneUseSingleViewDescriptors(2, downscale_descriptors)) {
--      return true;
--    }
 -
 -    const gpu::d3d12::D3D12Provider& provider = GetD3D12Provider();
 -    ID3D12Device* device = provider.GetDevice();
@@ -725,7 +791,36 @@ index 73cab1f..ceddd91 100644
    }
  
    rb.current_index = 1 - rb.current_index;
-@@ -3281,7 +3293,8 @@ bool D3D12CommandProcessor::EndSubmission(bool is_swap) {
+@@ -3244,8 +3256,14 @@ bool D3D12CommandProcessor::EndSubmission(bool is_swap) {
+       command_list_->EndQuery(gpu_timestamp_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
+                               2 * timestamp_slot);
+     }
++#endif
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++    const u64 record_start = rex::Clock::GetHostTickCount();
+ #endif
+     deferred_command_list_.Execute(command_list_, command_list_1_);
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++    REX_PERF_ADD("cp_record_us", HostMicrosecondsSince(record_start));
++#endif
+ #ifdef REXGLUE_ENABLE_PERF_COUNTERS
+     if (timestamp_slot != GPUTimestampRing::kNoSlot) {
+       command_list_->EndQuery(gpu_timestamp_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
+@@ -3257,7 +3275,13 @@ bool D3D12CommandProcessor::EndSubmission(bool is_swap) {
+ #endif
+     command_list_->Close();
+     ID3D12CommandList* execute_command_lists[] = {command_list_};
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++    const u64 submit_start = rex::Clock::GetHostTickCount();
++#endif
+     direct_queue->ExecuteCommandLists(1, execute_command_lists);
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++    REX_PERF_ADD("cp_submit_us", HostMicrosecondsSince(submit_start));
++#endif
+     REX_PERF_INC("gpu_submissions");
+     command_allocator_writable_first_->last_usage_submission = submission_current_;
+     if (command_allocator_submitted_last_) {
+@@ -3281,7 +3305,8 @@ bool D3D12CommandProcessor::EndSubmission(bool is_swap) {
  
    if (is_closing_frame) {
      if (GetXenosSettings().clear_memory_page_state.Get() && shared_memory_) {
@@ -735,7 +830,7 @@ index 73cab1f..ceddd91 100644
      }
      frame_open_ = false;
      closed_frame_submissions_[(frame_current_++) % kQueueFrames] = submission_current_ - 1;
-@@ -3430,8 +3443,8 @@ void D3D12CommandProcessor::UpdateFixedFunctionState(
+@@ -3430,8 +3455,8 @@ void D3D12CommandProcessor::UpdateFixedFunctionState(
        // The values the pipeline cache bakes without the dynamic depth bias.
        const f32 depth_bias_slope_scaled =
            depth_bias.slope_scaled *
@@ -746,7 +841,7 @@ index 73cab1f..ceddd91 100644
        ff_depth_bias_update_needed_ |=
            std::bit_cast<u32>(ff_depth_bias_) != std::bit_cast<u32>(depth_bias_constant) ||
            std::bit_cast<u32>(ff_depth_bias_slope_scaled_) !=
-@@ -3471,8 +3484,8 @@ void D3D12CommandProcessor::UpdateSystemConstantValues(
+@@ -3471,8 +3496,8 @@ void D3D12CommandProcessor::UpdateSystemConstantValues(
  
    bool edram_rov_used =
        render_target_cache_->GetPath() == RenderTargetCache::Path::kPixelShaderInterlock;
@@ -757,7 +852,7 @@ index 73cab1f..ceddd91 100644
  
    // Fully overlapping render targets are not excluded, dynamic control flow may pick one of them.
    xenos::reg::RB_COLOR_INFO color_infos[4];
-@@ -4796,13 +4809,12 @@ u64 D3D12CommandProcessor::NormalizeOcclusionSamples(u64 samples) const {
+@@ -4796,13 +4821,12 @@ u64 D3D12CommandProcessor::NormalizeOcclusionSamples(u64 samples) const {
    if (samples == 0 || !texture_cache_) {
      return samples;
    }
@@ -1842,11 +1937,54 @@ index 47eaedd..708041e 100644
        }
        OperandAddress::Write(code);
      }
+diff --git a/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp b/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
+index 7be2011..64c988c 100644
+--- a/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
++++ b/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
+@@ -25,6 +25,7 @@
+ #include <rex/settings_registry.h>
+ 
+ #include "gpu/xenos/host/present_policy.h"
++#include "gpu/xenos/xenos_counters.h"
+ #ifdef REXGLUE_ENABLE_PERF_COUNTERS
+ #include <string>
+ 
+@@ -553,8 +554,14 @@ Presenter::PaintResult D3D12Presenter::DriverPaintAndPresent(bool execute_ui_dra
+     present_flags =
+         DXGI_PRESENT_RESTART | (present_sync.allow_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+   }
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  const u64 present_start = rex::Clock::GetHostTickCount();
++#endif
+   HRESULT present_result =
+       paint_context_.swap_chain->Present(present_sync.sync_interval, present_flags);
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  REX_PERF_ADD("ui_present_us", HostMicrosecondsSince(present_start));
++#endif
+   // Present may enqueue work internally even when it fails.
+   paint_context_.present_submission_tracker.NextSubmission();
+   switch (present_result) {
 diff --git a/src/gpu/xenos/host/presenter.cpp b/src/gpu/xenos/host/presenter.cpp
-index bbe01cf..ddd1553 100644
+index bbe01cf..f4b7d4b 100644
 --- a/src/gpu/xenos/host/presenter.cpp
 +++ b/src/gpu/xenos/host/presenter.cpp
-@@ -165,7 +165,7 @@ void Presenter::PaintFromUIThread(bool force_paint) {
+@@ -18,6 +18,7 @@
+ #include <rex/logging/log_category.h>
+ #include <rex/ui/window.h>
+ #include <rex/platform.h>
++#include <rex/platform/perf.h>
+ #include <rex/platform/thread.h>
+ #if REX_PLATFORM_WIN32
+ #include <rex/utility.h>
+@@ -25,6 +26,7 @@
+ #include "gpu/xenos/host/present_policy.h"
+ #include "gpu/xenos/host/presenter.h"
+ 
++#include "gpu/xenos/xenos_counters.h"
+ #include "gpu/xenos/xenos_graphics_driver_base.h"
+ 
+ namespace {
+@@ -165,7 +167,7 @@ void Presenter::PaintFromUIThread(bool force_paint) {
        SetPaintModeFromUIThread(PaintMode::kUIThreadOnRequest);
      }
      if (surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable &&
@@ -1855,7 +1993,27 @@ index bbe01cf..ddd1553 100644
        surface_paint_connection_state_ = SurfacePaintConnectionState::kConnectedOutdated;
      }
      if (surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedOutdated) {
-@@ -588,7 +588,7 @@ void Presenter::UpdateSurfacePaintConnectionFromUIThread(bool* repaint_needed_ou
+@@ -259,6 +261,9 @@ bool Presenter::RefreshGuestOutput(
+     guest_output_mailbox_writable_ = (3 - last_acquired - guest_output_mailbox_writable_) % 3;
+   }
+ 
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  const u64 present_start = rex::Clock::GetHostTickCount();
++#endif
+   overlay_paint_pacer_.SignalGuestOutput();
+   PaintResult paint_result = PaintResult::kNotPresented;
+   {
+@@ -279,6 +284,9 @@ bool Presenter::RefreshGuestOutput(
+         break;
+     }
+   }
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  REX_PERF_ADD("cp_present_us", HostMicrosecondsSince(present_start));
++#endif
+   if (host_gpu_loss_callback_) {
+     if (paint_result == PaintResult::kGPULostResponsible) {
+       host_gpu_loss_callback_(true, false);
+@@ -588,7 +596,7 @@ void Presenter::UpdateSurfacePaintConnectionFromUIThread(bool* repaint_needed_ou
      } else {
        bool is_reconnect = IsConnectedSurfacePaintConnectionState(surface_paint_connection_state_);
        bool is_vsync_implicit = false;
@@ -1864,7 +2022,7 @@ index bbe01cf..ddd1553 100644
        SurfacePaintConnectResult connect_result = ConnectOrReconnectPaintingToSurfaceFromUIThread(
            *surface_, surface_width, surface_height,
            surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable,
-@@ -703,7 +703,7 @@ bool Presenter::IsSurfaceOnMonitorFromUIThread() const {
+@@ -703,7 +711,7 @@ bool Presenter::IsSurfaceOnMonitorFromUIThread() const {
  Presenter::PaintResult Presenter::PaintAndPresent(bool execute_ui_drawers) {
    REX_ASSERT(!(execute_ui_drawers && !is_in_ui_thread_paint_));
    REX_ASSERT(surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable);
@@ -8698,14 +8856,20 @@ index 65ec434..462ef01 100644
      frame_open_ = false;
      // The frame's last submission is the one that ended.
 diff --git a/src/gpu/xenos/xenos_counters.h b/src/gpu/xenos/xenos_counters.h
-index 02c1c73..b771f44 100644
+index 02c1c73..9654e5a 100644
 --- a/src/gpu/xenos/xenos_counters.h
 +++ b/src/gpu/xenos/xenos_counters.h
-@@ -62,6 +62,7 @@ inline constexpr auto kXenosCounters = std::to_array<XenosCounter>({
+@@ -62,6 +62,13 @@ inline constexpr auto kXenosCounters = std::to_array<XenosCounter>({
      {"async_placeholder_draws_skipped"},
      {"frames_skipped_incomplete"},
      {"cp_idle_us"},
 +    {"cp_wait_us"},
++    {"cp_cpu_us"},
++    {"cp_interrupt_us"},
++    {"cp_record_us"},
++    {"cp_submit_us"},
++    {"cp_present_us"},
++    {"ui_present_us"},
      {"gpu_wait_us"},
      {"gpu_busy_us"},
      {"gpu_timed_submissions"},
