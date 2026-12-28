@@ -212,6 +212,9 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Symptom:** the frames of 120 FPS take 8.3, 12.5, 16.7 or 20.8 ms and nearly never anything between.
 - **Cause:** the game shows a picture at a vertical blank, and the launcher and the F1 menu asked for 240 of them per second. A picture that
   was a little late waited 4.2 ms for the next one. They now ask for 960 at 120 FPS, the most that is a multiple of the frame rate.
+  At 60 FPS the launcher and the menu left the 60 blanks of the game, so there a late picture would wait 16.7 ms. They ask for 960 there
+  too now, and for 990 at 30. In the menu at 60 FPS the game used 1.17 processor cores before (sixty-120630-N1) and 0.31 now
+  (sixty-120721-N2), at the same speed.
 - **Change:** in the engine, the wait for the blank looked at its value at most once per millisecond. The blank wakes it now.
   The new counter `cp_wait_us` in `frames.csv` is the time in these waits, so it shows how much of a frame is work.
 - **Tests:** in the same match `cp_wait_us` is practically 0, so the gain comes from the 960 blanks, not from the wake.

@@ -383,14 +383,15 @@ class Menu final : public rex::ui::DialogBase {
     if (!launcher_file::Write(path, file_)) problem_ = "The choice could not be saved.";
   }
 
-  // How often the game draws, how often it plays a step, and the vertical blanks per second that it waits for. 0 is the
-  // game's own choice, 60. As in ToGameSettings of launcher\Core.cs. Below 60 the game still plays 60 steps.
+  // How often the game draws, how often it plays a step, and the vertical blanks per second that it waits for. As in
+  // ToGameSettings of launcher\Core.cs. Up to 60 the game still plays its own 60 steps, which is what 0 stands for.
   // A picture that is late waits for the next blank, so there are as many as the engine allows: 960 at 120. With 240, a
-  // picture that was 0.1 ms late came 4.2 ms late.
+  // picture that was 0.1 ms late came 4.2 ms late. With the game's own 60 it would come 16.7 ms late, and the game
+  // kept almost one more processor core busy.
   void SetFrameRate(int rate) {
-    Set("fps.rate", std::to_string(rate == 60 ? 0 : rate));
+    Set("fps.rate", std::to_string(rate));
     Set("fps.steps", std::to_string(rate > 60 ? rate : 0));
-    Set("gpu.vblank_rate", std::to_string(rate > 60 ? 1000 / rate * rate : 0));
+    Set("gpu.vblank_rate", std::to_string(1000 / rate * rate));
     SaveForLauncher("frame_rate", std::to_string(rate));
   }
 
