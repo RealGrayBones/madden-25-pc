@@ -3,10 +3,12 @@
 #                                 when the player accepted the license terms of Microsoft
 #   play <iso>                    starts it and waits. The settings are in launcher.json, which
 #                                 RecompLauncher, our own launcher and the F1 menu all change
+#   play <iso> -ShowLauncher      opens our own launcher and waits. The player starts the game there
 param(
   [Parameter(Mandatory)][ValidateSet('build', 'play')][string]$Action,
   [Parameter(Mandatory)][string]$Iso,
-  [switch]$AcceptLicense
+  [switch]$AcceptLicense,
+  [switch]$ShowLauncher
 )
 $ErrorActionPreference = 'Stop'
 $env:MADDEN25_ISO = $Iso
@@ -33,6 +35,21 @@ if ($Action -eq 'build') {
     exit 1
   }
   Write-Output 'progress 1 Done'
+  exit 0
+}
+
+if ($ShowLauncher) {
+  # Our launcher reads the ISO from its own file, so that "Change ISO" works there too.
+  $file = Join-Path $Root 'launcher.json'
+  try { $saved = [IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { $saved = $null }
+  if ($saved -isnot [Management.Automation.PSCustomObject]) { $saved = New-Object PSObject }
+  $saved | Add-Member -NotePropertyName 'iso' -NotePropertyValue $Iso -Force
+  [IO.File]::WriteAllText($file, (ConvertTo-Json $saved -Compress))
+  Remove-Item -LiteralPath 'env:MADDEN25_ISO'
+  # With /built it does not make itself again, which would start another process that nothing here waits for.
+  $process = Start-Process -FilePath (Join-Path $Root 'Madden 25.exe') -ArgumentList '/built' -WorkingDirectory $Root -PassThru
+  $null = $process.Handle
+  $process.WaitForExit()
   exit 0
 }
 

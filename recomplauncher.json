@@ -219,6 +219,24 @@
       "defaults": {
         "vsync": "\"on\""
       }
+    },
+    {
+      "id": "launcher",
+      "label": "Open Madden 25 Launcher First",
+      "help": "On shows the project's own launcher when you press Play. Press Play there to start the game.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Off",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "-ShowLauncher"
+          ]
+        }
+      ]
     }
   ],
   "actions": [
