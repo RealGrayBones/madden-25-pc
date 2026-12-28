@@ -268,7 +268,8 @@ namespace Madden25
             });
         }
 
-        bool Sure(string question) { return MessageBox.Show(this, question, "Madden 25 PC", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes; }
+        bool Sure(string question) { return Sure(question, "Yes", "No"); }
+        bool Sure(string question, string yes, string no) { return Open(new Ask(question, yes, no)) == DialogResult.Yes; }
 
         void BackUpNow()
         {

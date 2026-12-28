@@ -499,8 +499,8 @@ namespace Madden25
         {
             Graphics g = e.Graphics;
             Theme.Behind(this, g);
-            Theme.KeyCap(g, Pad.InUse ? "LB" : "Q", new RectangleF(0, 9 * Theme.Scale, 32 * Theme.Scale, 22 * Theme.Scale));
-            Theme.KeyCap(g, Pad.InUse ? "RB" : "E", new RectangleF(38 * Theme.Scale, 9 * Theme.Scale, 32 * Theme.Scale, 22 * Theme.Scale));
+            Theme.KeyCap(g, Pad.InUse ? Pad.LB : "Q", new RectangleF(0, 9 * Theme.Scale, 32 * Theme.Scale, 22 * Theme.Scale));
+            Theme.KeyCap(g, Pad.InUse ? Pad.RB : "E", new RectangleF(38 * Theme.Scale, 9 * Theme.Scale, 32 * Theme.Scale, 22 * Theme.Scale));
             float s = Theme.Scale, x = Keys, h = Height;
             for (int i = 0; i < names.Length; i++)
             {
@@ -521,8 +521,8 @@ namespace Madden25
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.Behind(this, e.Graphics);
-            float x = Key(e.Graphics, 0, Pad.InUse ? "A" : "ENTER", Theme.Good, "SELECT");
-            Key(e.Graphics, x, Pad.InUse ? "B" : "ESC", Theme.Bad, Text.ToUpperInvariant());
+            float x = Key(e.Graphics, 0, Pad.InUse ? Pad.A : "ENTER", Pad.Sony ? Color.FromArgb(64, 104, 178) : Theme.Good, "SELECT");
+            Key(e.Graphics, x, Pad.InUse ? Pad.B : "ESC", Theme.Bad, Text.ToUpperInvariant());
         }
         float Key(Graphics g, float x, string key, Color color, string text)
         {
