@@ -191,8 +191,11 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Change:** the texture and sampler numbers have the mark of `NonUniformResourceIndex`. Direct3D 12 only. A unit test checks the bytecode.
 - **Result:** not a full fix. The letters were wrong in 41 % of the frames of a clip before, then right in several matches, and wrong again in
   run-20261227-223817, on one PC (RTX 5070 Ti). Whether it helps at all is open. With
-  `gpu.d3d12.bindless=false` a whole match was clean (run-20261227-231633), at the same speed or better. `tools/4-boot.ps1` sets that now, so this
-  patch has no effect in the game.
+  `gpu.d3d12.bindless=false` a whole match was clean (run-20261227-231633), at the same speed or better. 0.3.0-beta.3 set that for everyone.
+- **Update:** an RTX 4080 (driver 32.0.16.1714) shows every match purple and speckled with `bindless=false`, also after a restart, and right
+  colors with only that setting back at true. The settings are the same as on the RTX 5070 Ti (driver 32.0.16.2147), which has no purple. The cause is
+  not known: card, driver or engine. `tools/4-boot.ps1` leaves it at true again, so this patch works in the game again and wrong letters
+  can come back.
 - **Files:** `src/gpu/xenos/format/dxbc.h`, `src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp`, `tests/unit/gpu/dxbc_operand_test.cpp`
 
 ## 16. Unchanged vertices are not sent to the graphics card in every frame
