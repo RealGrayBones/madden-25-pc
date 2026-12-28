@@ -242,5 +242,6 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
   covers the time. The game's own threads go on.
 - **Change:** that thread also wrote `frames.csv`, so a busy disk stopped it. A thread of its own writes the rows now, twice a second. A
   crash loses the last half second. New counters: `cp_swap_us` for the whole hand-over, `cp_frame_end_us` for the end of the frame.
-- **Tests:** the unit tests of the frame log. Whether the long frames are gone is not measured yet, the disk is a guess so far.
+- **Tests:** the unit tests of the frame log. In 6.2 minutes of the menu no frame took more than 100 ms, where 0.9 per minute were usual.
+  The disk is a hard disk, and slow writes to it still happened in that time without a late frame. Not measured in a match yet.
 - **Files:** `src/base/perf/counter.cpp`, `src/gpu/xenos/command_processor.cpp`, `xenos_counters.h`
