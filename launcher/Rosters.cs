@@ -200,6 +200,7 @@ namespace Madden25
         static readonly string[] PlayerColumns =
         {
             "first=PFNA", "last=PLNA", "team=TGID", "position=PPOS", "number=PJEN", "age=PAGE", "years=PYRP", "height=PHGT", "weight=PWGT", "overall=POVR",
+            "photo=PSXP", "head=PGHE", "skin=PSKI", "hair=PHCL", "announcer=PCMT",
             "speed=PSPD", "acceleration=PACC", "strength=PSTR", "agility=PAGI", "awareness=PAWR", "jumping=PJMP", "stamina=PSTA", "injury=PINJ", "toughness=PTGH",
             "throw power=PTHP", "throw accuracy=PTHA", "short accuracy=PTAS", "medium accuracy=PTAM", "deep accuracy=PTAD", "throw on run=PTOR", "play action=PPLA",
             "carrying=PCAR", "vision=PBCV", "trucking=PLTR", "elusiveness=PELU", "stiff arm=PLSA", "spin=PLSM", "juke=PLJM",
@@ -305,6 +306,12 @@ namespace Madden25
                 {
                     if (field == "PWGT") { least = 160; most = 400; }
                     else if (field == "PHGT") { least = 60; most = 90; }
+                    // The highest ones in the game's own roster
+                    else if (field == "PSXP") most = 6325;
+                    else if (field == "PGHE") { least = 1; most = 233; }
+                    else if (field == "PSKI") most = 2;
+                    else if (field == "PHCL") most = 4;
+                    else if (field == "PCMT") most = 5618;
                     else most = Math.Min(most, 99);
                 }
                 if (!uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number) || number < least || number > most)
@@ -315,12 +322,30 @@ namespace Madden25
             roster.Set(table, record, field, number);
         }
 
+        // The announcers say no name for a player with this one.
+        const uint NoName = 1;
+
+        // A new last name makes a new player. He must not have the photo of the old one, or be called by the old name. The
+        // announcers have most last names that are in the roster already.
+        static void Rename(Roster roster, int player, string last, Dictionary<string, uint> spoken)
+        {
+            uint name;
+            if (string.Equals(last, roster.Words(roster.Players, player, "PLNA"), StringComparison.OrdinalIgnoreCase)) return;
+            if (roster.Players.Has("PSXP")) roster.Set(roster.Players, player, "PSXP", 0);
+            if (roster.Players.Has("PCMT")) roster.Set(roster.Players, player, "PCMT", spoken.TryGetValue(last, out name) ? name : NoName);
+        }
+
         static int Change(Roster roster, Roster.Table table, string text, string file, string key, string[] known, Dictionary<string, int> records, Dictionary<string, uint> teams)
         {
             List<KeyValuePair<int, string[]>> rows = ReadTable(text, file);
             string[] titles = rows[0].Value, fields = FindColumns(titles, key, known, table, file);
             int keyAt = Array.IndexOf(fields, "");
             HashSet<int> done = new HashSet<int>();
+            int last = table == roster.Players ? Array.IndexOf(fields, "PLNA") : -1;
+            Dictionary<string, uint> spoken = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
+            if (last >= 0 && table.Has("PCMT"))
+                for (int i = 0; i < table.Count; i++)
+                    if (roster.Number(table, i, "PCMT") > NoName) spoken[roster.Words(table, i, "PLNA")] = roster.Number(table, i, "PCMT");
             for (int i = 1; i < rows.Count; i++)
             {
                 string[] row = rows[i].Value;
@@ -329,6 +354,8 @@ namespace Madden25
                 string who = keyAt < row.Length ? row[keyAt] : "";
                 if (!records.TryGetValue(who, out record)) throw Wrong(file, line, "there is no " + (key == "id" ? "player with the id" : "team") + " \"" + who + "\" in your roster");
                 if (!done.Add(record)) throw Wrong(file, line, "\"" + who + "\" is there twice");
+                // First, so that the columns of the pack win.
+                if (last >= 0 && last < row.Length && row[last] != "") Rename(roster, record, row[last], spoken);
                 for (int k = 0; k < row.Length; k++)
                     // An empty value changes nothing.
                     if (k != keyAt && row[k] != "") SetValue(roster, table, record, fields[k], titles[k], row[k], teams, file, line);

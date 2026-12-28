@@ -273,6 +273,10 @@ id,team,number,overall
 - `position` is QB, HB, FB, WR, TE, LT, LG, C, RG, RT, LE, RE, DT, LOLB, MLB, ROLB, CB, FS, SS, K or P.
 - `height` is in inches and `weight` in pounds. Ratings go from 0 to 99.
 - `overall` does not follow from the other ratings, so change it too.
+- A player with a new last name loses the old photo, and the announcers say the new name if another player in the roster has
+  it. To choose for yourself, use the columns `photo` (0 is none) and `announcer` (1 is no name) with the number of another player.
+- `head`, `skin` and `hair` are how a player looks. Copy all three from one player in `players.csv` who looks right, because not
+  every head fits every skin.
 - First names have up to 13 letters and last names up to 17.
 - When a player changes team, position or `overall`, the launcher orders that position in the depth chart by
   `overall`. A team needs at least one player at each position.
