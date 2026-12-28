@@ -51,6 +51,12 @@ applies it. For each change, this page records the symptom, the evidence, the re
   frames. All others are copied until they have repeated for 60 frames, and count as new after 300 frames
   without use. On the recorded list all 12 sets are copied, in 0.9 s in total, and the largest copy in play
   stays at 5 MB. The user confirmed the helmets in the game. The broken crowd is another fault, see 9.
+- **Update 3:** at 120 FPS, 11.5 % of the time in play was spent at 59 FPS (run-20261227-213151, 1440p). The game waited for the GPU in
+  streaks of 59, 119 or 237 frames, about one for each play. The crowd (2048x256 and three smaller levels) is made every second or fourth
+  frame. It was forgotten after 300 frames, which is 2.5 s at 120 FPS, and its number of bytes changes a little between plays, so it
+  counted as a new image and was copied 60 times again. Now an image is known by its place and its shape, an effect is remembered for
+  3,600 frames, and after that it is copied 8 times and not 60. On the two recorded lists the frames with a copy fall from 976 to 386
+  and from 638 to 505, and only the crowd and two images of at most 96x45 are copied less. Not measured in the game yet.
 - **Files:** `src/gpu/xenos/resolve_recurrence.h`, `command_processor.*`, `xenos_settings.h`,
   `d3d12/command_processor.*`, `tests/unit/gpu/resolve_recurrence_test.cpp`, `tests/unit/CMakeLists.txt`
 
@@ -173,7 +179,7 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Change:** the texture cache keeps a copy of up to 16 linear 8_8_8_8 textures of at most 256 KB, and compares them with guest memory
   every 16 frames. One that differs without being marked as changed is logged and loaded again.
 - **Tests:** a unit test with a write that the watch does not see. The normal path had no old copy in 174,634 loads on Linux, with three
-  threads writing. In the game the message never came, so this did not fix the letters. Patch 15 did.
+  threads writing. In the game the message never came, so this did not fix the letters.
 - **Files:** `src/gpu/xenos/pipeline/texture/cache.*`, `src/gpu/xenos/shared_memory.*`, `tests/unit/gpu/texture_cache_test.cpp`
 
 ## 15. Texture numbers are marked as different between draws
@@ -183,5 +189,30 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Possible cause:** with bindless resources a shader finds its texture by a number, and the bytecode says that the number is the same for everything
   that runs together. When a GPU runs small draws that follow each other together, one can get the texture of the other.
 - **Change:** the texture and sampler numbers have the mark of `NonUniformResourceIndex`. Direct3D 12 only. A unit test checks the bytecode.
-- **Result:** the letters were wrong in 41 % of the frames of a clip before, and right in every clip and match since, on one PC (RTX 5070 Ti).
+- **Result:** not a full fix. The letters were wrong in 41 % of the frames of a clip before, then right in several matches, and wrong again in
+  run-20261227-223817, on one PC (RTX 5070 Ti). Whether it helps at all is open. With
+  `gpu.d3d12.bindless=false` a whole match was clean (run-20261227-231633), at the same speed or better. `tools/4-boot.ps1` sets that now, so this
+  patch has no effect in the game.
 - **Files:** `src/gpu/xenos/format/dxbc.h`, `src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp`, `tests/unit/gpu/dxbc_operand_test.cpp`
+
+## 16. Unchanged vertices are not sent to the graphics card in every frame
+- **Symptom:** at 1440p and 120 FPS, 16 to 25 % of the frames in play are late (run-20261228-003138, -003648, -004248), and the thread that
+  records the draws is never idle.
+- **Evidence:** a frame uploads about 12 MB in 900 to 1,000 pieces, but only 6 or 7 writes of the game are seen in it, which can
+  invalidate at most 256 KB each. `clear_memory_page_state` marks everything that the processor wrote as old at the end of each frame.
+- **Change:** `gpu.xenos.clear_memory_page_state_frames` spreads that over a number of frames, 60 in `tools/4-boot.ps1`. A write that the
+  engine sees is still uploaded at once. One that it missed would show for at most about half a second at 120 FPS.
+  The default of the engine stays 1, every frame.
+- **Tests:** four unit tests with a stand-in for the graphics card. Not measured in the game yet, and the picture has to be checked there.
+- **Files:** `src/gpu/xenos/shared_memory.*`, `xenos_settings.h`, `d3d12/command_processor.cpp`, `vulkan/command_processor.cpp`,
+  `tests/unit/gpu/shared_memory_refresh_test.cpp`
+
+## 17. A late frame does not wait for a whole blank
+- **Symptom:** the frames of 120 FPS take 8.3, 12.5, 16.7 or 20.8 ms and nearly never anything between.
+- **Cause:** the game shows a picture at a vertical blank, and the launcher and the F1 menu asked for 240 of them per second. A picture that
+  was a little late waited 4.2 ms for the next one. They now ask for 960 at 120 FPS, the most that is a multiple of the frame rate.
+- **Change:** in the engine, the wait for the blank looked at its value at most once per millisecond. The blank wakes it now.
+  The new counter `cp_wait_us` in `frames.csv` is the time in these waits, so it shows how much of a frame is work.
+- **Tests:** not measured in the game yet.
+- **Files:** `src/gpu/xenos/command_processor.*`, `xenos_counters.h`, `xenos_graphics_driver_base.cpp`, and here `src/madden25_menu.cpp`,
+  `launcher/Core.cs`

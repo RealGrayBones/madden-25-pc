@@ -240,12 +240,12 @@ namespace Madden25
             if (Display == "window")
                 display = "ui.fullscreen=false," + (Resolution == "720p" ? "ui.window_width=1280,ui.window_height=720" : "ui.window_width=1920,ui.window_height=1080");
             // Pictures drawn, steps of the game and vertical blanks per second, as in SetFrameRate of
-            // src\madden25_menu.cpp. 0 is the game's own choice, 60.
+            // src\madden25_menu.cpp, which says why there are so many blanks. 0 is the game's own choice, 60.
             int wanted = int.Parse(FrameRate);
             string rate = "fps.rate=0,fps.steps=0,gpu.vblank_rate=0";
             // Below 60 the game still plays 60 steps, so its speed is the same.
             if (wanted < 60) rate = "fps.rate=" + wanted + ",fps.steps=0,gpu.vblank_rate=0";
-            if (wanted > 60) rate = "fps.rate=" + wanted + ",fps.steps=" + wanted + ",gpu.vblank_rate=" + wanted * 2;
+            if (wanted > 60) rate = "fps.rate=" + wanted + ",fps.steps=" + wanted + ",gpu.vblank_rate=" + 1000 / wanted * wanted;
             return string.Format("gpu.resolution_scale_x={0},gpu.resolution_scale_y={0},gpu.resolution_scale_three_halves={3},{1},{2}",
                                  scale, display, rate, real) + ",gpu.host_vsync=" + (VSync ? "true" : "false");
         }
