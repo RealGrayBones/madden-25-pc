@@ -30,7 +30,8 @@
     "args": [
       "play",
       "{input:game}"
-    ]
+    ],
+    "opens": "game"
   },
   "prepare": {
     "program": [
@@ -76,6 +77,11 @@
     "logs": [
       {
         "path": "{install}/reports"
+      }
+    ],
+    "mods": [
+      {
+        "path": "{install}/mods/textures"
       }
     ]
   },
@@ -161,7 +167,7 @@
     {
       "id": "frame_rate",
       "label": "Frame rate",
-      "help": "60 is the normal choice. 90 and 120 are experimental.",
+      "help": "60 is the normal choice. Above 60 is experimental, so if you see a bug, try 60 first. Press F1 in the game for any other number from 30 to 240.",
       "choices": [
         {
           "label": "30 FPS",
@@ -213,6 +219,24 @@
       "defaults": {
         "vsync": "\"on\""
       }
+    },
+    {
+      "id": "launcher",
+      "label": "Open Madden 25 Launcher First",
+      "help": "On shows the project's own launcher when you press Play. Press Play there to start the game.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Off",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "-ShowLauncher"
+          ]
+        }
+      ]
     }
   ],
   "actions": [
@@ -227,7 +251,24 @@
       "label": "Logs",
       "help": "One folder for each time you played.",
       "open": "logs"
+    },
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "help": "Texture and roster packs, each in a folder of its own.",
+      "open": "mods"
     }
   ],
+  "system": {
+    "windows": {
+      "version": "10"
+    },
+    "minimum": {
+      "os": "Windows 10 or 11, 64-bit",
+      "gpu": "A graphics card with Direct3D 12",
+      "storage": "At least 6 GB of free space"
+    },
+    "notes": "The first setup needs an internet connection."
+  },
   "handles_discord_presence": true
 }

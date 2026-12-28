@@ -21,18 +21,45 @@ namespace Madden25
         static void Main(string[] args)
         {
             string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
-            if (Array.IndexOf(args, "/built") >= 0) RememberSources(self);
-            else if (IsOutdated(self)) { Rebuild(); return; }
+            if (!Directory.Exists(Project.At("tools")) && !File.Exists(Project.At("version.txt")))
+            {
+                // Windows unpacks only this program when a player opens it inside the zip.
+                MessageBox.Show("The other files of the launcher are not here. If you opened it inside the zip, close this, unzip everything into a new folder such as D:\\Madden25, and open Madden 25.exe there.",
+                                "Madden 25 PC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            bool built = Array.IndexOf(args, "/built") >= 0, failed = Array.IndexOf(args, "/failed") >= 0;
+            // A failed one is still the older one.
+            if (built && !failed) RememberSources(self);
+            else if (!built && IsOutdated(self)) { Rebuild(); return; }
             bool first;
+            using (EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, "Madden25LauncherShow"))
             using (Mutex single = new Mutex(true, "Madden25Launcher", out first))
             {
-                if (!first) return;
+                // After an update the older one can take a moment to close.
+                if (!first && (built || failed))
+                {
+                    try { first = single.WaitOne(10000); }
+                    catch (AbandonedMutexException) { first = true; }
+                }
+                if (!first)
+                {
+                    // The one that is open can be out of sight, so it comes back to the front.
+                    AllowSetForegroundWindow(-1);
+                    show.Set();
+                    return;
+                }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new LauncherForm(self));
+                LauncherForm form = new LauncherForm(self, failed);
+                RegisteredWaitHandle wait = ThreadPool.RegisterWaitForSingleObject(show, delegate { form.ComeBack(); }, null, Timeout.Infinite, false);
+                Application.Run(form);
+                wait.Unregister(null);
                 GC.KeepAlive(single);
             }
         }
+
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
 
         // Compiles the launcher again and opens it. This one has to close.
         public static void Rebuild()
@@ -121,7 +148,7 @@ namespace Madden25
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
 
-        public LauncherForm(string self)
+        public LauncherForm(string self, bool failed)
         {
             this.self = self;
             Size screen = Screen.PrimaryScreen.WorkingArea.Size;
@@ -147,7 +174,36 @@ namespace Madden25
             timer.Tick += OnTick;
             timer.Start();
             Recheck();
+            if (failed) Shown += delegate { BeginInvoke((MethodInvoker)TellFailed); };
             CheckForUpdates(false);
+        }
+
+        // Setup.cmd could not make the new launcher and opened this one again.
+        void TellFailed()
+        {
+            string reason = "";
+            try { foreach (string line in File.ReadAllLines(Path.Combine(Project.Reports, "launcher-build.log"))) if (line.Trim() != "") reason = line.Trim().Replace(" The message is above.", ""); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Problem("The launcher could not update itself, so this is still the older one. The other files are from version " + Updater.CurrentText + ".\n\n" +
+                    (reason == "" ? "" : reason + "\n\n") + "It tries again the next time you open it. If this comes back, press Report a problem under Game files.");
+        }
+
+        // Someone opened the launcher again while this one is out of sight or behind other windows.
+        public void ComeBack()
+        {
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    closeAfterGame = false;
+                    if (!Visible) Show();
+                    if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                    Activate();
+                    if (job == null && !updating && !checking) Recheck();
+                });
+            }
+            catch (InvalidOperationException) { }  // It is just opening or closing.
         }
 
         protected override CreateParams CreateParams
@@ -308,9 +364,9 @@ namespace Madden25
             if (!rate.Busy) rate.Value = int.Parse(settings.FrameRate);
             rate.Width = Theme.Px(own ? RateChoice.Wide : 110);
             rate.Parent.Width = rate.Right;
-            rateHint.Text = !own ? "Above 60 is experimental. Expect bugs."
-                          : rate.Adjusting ? "Left and right change it. Press " + (Pad.InUse ? "A" : "Enter") + " when done."
-                          : "Any number from " + Settings.Slowest + " to " + Settings.Fastest + ". Above 60 is experimental.";
+            rateHint.Text = !own ? "Above 60 is experimental. If you see a bug, try 60 first."
+                          : rate.Adjusting ? "Left and right change it. Press " + (Pad.InUse ? Pad.A : "Enter") + " when done."
+                          : "Any number from " + Settings.Slowest + " to " + Settings.Fastest + ". If you see a bug, try 60 first.";
             Place(rateHint, own ? 228 + 4 * 118 + RateChoice.Wide + 16 : 228 + 5 * 118 + 8, RowTop(2), own ? 212 : 278, 44);
         }
 
@@ -448,7 +504,7 @@ namespace Madden25
             picked = (Caption)settingsPage.Controls[settingsPage.Controls.Count - 1];
             AddChoices("Resolution", 1, Settings.Resolutions,
                        delegate(int i) { settings.Automatic = false; settings.Resolution = Settings.Resolutions[i]; Chosen(); }, Array.IndexOf(Settings.Resolutions, settings.Resolution), "4K is experimental. Expect bugs.");
-            AddChoices("Frame rate", 2, FrameRates, ChooseRate, 0, "Above 60 is experimental. Expect bugs.");
+            AddChoices("Frame rate", 2, FrameRates, ChooseRate, 0, "Above 60 is experimental. If you see a bug, try 60 first.");
             rateHint = (Caption)settingsPage.Controls[settingsPage.Controls.Count - 1];
             BuildRate(settingsPage.Controls[settingsPage.Controls.Count - 2]);
             AddChoices("Display", 3, DisplayNames,
@@ -462,7 +518,7 @@ namespace Madden25
                 if (settings.AutoUpdate) status.Text = "New versions install when you open the launcher.";
             });
             AddTick(beta, "Beta releases", 5, 452, ChooseBeta);
-            AddHint("Beta releases come early and can have more bugs.", 5, 648);
+            AddHint(Updater.IsManaged ? "RecompLauncher keeps this up to date." : "Beta releases come early and can have more bugs.", 5, 648);
             AddName("Launcher", 6);
             AddButton(settingsPage, "Make a shortcut", 228, RowTop(6), 176, delegate { Shortcut.Create(self); status.Text = "The shortcut is on your desktop."; });
             AddHint("Puts the launcher on your desktop.", 6, 420);
@@ -496,22 +552,34 @@ namespace Madden25
             reader.Interval = 40;
             reader.Tick += delegate
             {
-                if (Form.ActiveForm != this) return;
+                Form front = Form.ActiveForm;
+                Ask question = front as Ask;
+                if (front != this && question == null) { pad.Rest(); return; }
                 if (lastMouse != MousePosition) { lastMouse = MousePosition; Uses(false); }
-                foreach (Keys key in pad.Read()) { Uses(true); Press(key); }
+                foreach (Keys key in pad.Read())
+                {
+                    Uses(true);
+                    if (question != null) question.Press(key); else Press(key);
+                    // It opened or closed a question, and the next key was not for that.
+                    if (Form.ActiveForm != front) break;
+                }
             };
+            pad.Start();
             reader.Start();
             Shown += delegate { play.Focus(); };
         }
 
         // The other pages do not show the status, so it is at the bottom there.
-        void ShowFoot() { foot.Text = page != Page.Home ? status.Text.Replace("\n", " ") : Pad.InUse ? "LB and RB change the page" : "Q and E change the page"; }
+        void ShowFoot() { foot.Text = page != Page.Home ? status.Text.Replace("\n", " ") : Pad.InUse ? Pad.LB + " and " + Pad.RB + " change the page" : "Q and E change the page"; }
+
+        bool sony;
 
         // Shows the buttons of what the player used last.
         void Uses(bool controller)
         {
-            if (Pad.InUse == controller) return;
+            if (Pad.InUse == controller && (!controller || sony == Pad.Sony)) return;
             Pad.InUse = controller;
+            sony = Pad.Sony;
             tabs.Invalidate();
             hints.Invalidate();
             ShowFoot();
@@ -662,7 +730,18 @@ namespace Madden25
 
         void Problem(string text)
         {
-            MessageBox.Show(this, text, "Madden 25 PC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Open(new Ask(text, "OK", null));
+        }
+
+        // A question of a window that is out of sight would be out of sight too.
+        DialogResult Open(Ask question)
+        {
+            using (question)
+            {
+                if (!Visible) Show();
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                return question.Over(this);
+            }
         }
 
         void Guard(MethodInvoker action)
@@ -725,6 +804,7 @@ namespace Madden25
                         : iso == IsoState.OtherVersion ? "A different version. It may not work."
                         : iso == IsoState.WrongGame ? "That ISO is a different game"
                         : iso == IsoState.NotXbox ? "That file is not an Xbox 360 disc image"
+                        : settings.Iso != "" ? "Not found: " + settings.Iso
                         : "Madden NFL 25 for Xbox 360, from your disc";
             return item;
         }
@@ -740,22 +820,28 @@ namespace Madden25
             tabs.Open = page == Page.Space ? Array.IndexOf(Tabbed, Page.Files) : Math.Max(0, Array.IndexOf(Tabbed, page));
             hints.Text = page == Page.Home ? "Quit" : "Back";
             foreach (Choice choice in choices) choice.Enabled = !busy;
-            autoUpdate.Enabled = beta.Enabled = !busy;
+            autoUpdate.Enabled = beta.Enabled = !busy && !Updater.IsManaged;
             isoTile.Enabled = repair.Enabled = space.Enabled = !busy;
             progress.Visible = updating || job != null && job.Kind != JobKind.Game;
             if (job == null || job.Kind == JobKind.Game) status.Part = progress.Part = -1;
             bool hadFocus = play.Focused;
-            play.Enabled = !busy;
+            bool building = job != null && job.Kind == JobKind.Update;
+            play.Enabled = !busy || building;
             updates.Enabled = !updating;
             if (hadFocus && !play.Enabled) options.Focus();
             options.More = settings.Looked ? "" : "Look here before you play";
             start.Visible = !settings.Looked && !busy;
-            play.More = !busy && known && ready && upToDate ? settings.Resolution + ", " + settings.FrameRate + " FPS, " + DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))].ToLowerInvariant() : "";
+            play.More = building ? "Press to stop" : !busy && known && ready && upToDate ? settings.Resolution + ", " + settings.FrameRate + " FPS, " + DisplayNames[Math.Max(0, Array.IndexOf(Displays, settings.Display))].ToLowerInvariant() : "";
             ShowFoot();
             if (repairing) { Say("Repairing", "REPAIRING", "Getting the files ready..."); return; }
             if (updating) { Say("Updating", "UPDATING", "Downloading version " + release.Version + "..."); return; }
             if (busy) { Say(job.Kind == JobKind.Update ? "Building the game" : "Have fun", job.Kind == JobKind.Update ? "BUILDING" : "PLAYING", job.Kind == JobKind.Update ? job.Progress.Text : "The game is running."); return; }
             if (!known) { Say("One moment", "PLAY", "Checking your files..."); return; }
+            if (iso == IsoState.Missing && settings.Iso != "")
+            {
+                Say("Your ISO is not there", "CHOOSE ISO", "It was " + settings.Iso + ". Connect its drive and come back here, or choose the ISO again.");
+                return;
+            }
             if (!IsUsable(iso)) { Say("Needs your game", "CHOOSE ISO", "Choose the ISO of your own copy of Madden NFL 25."); return; }
             if (NeedsTools)
             {
@@ -834,9 +920,9 @@ namespace Madden25
                 ShowState();
                 if (error != null) { Problem("The report could not be made.\n\n" + error.Message); return; }
                 Guard(delegate { Process.Start("explorer.exe", "/select,\"" + path + "\""); });
-                if (MessageBox.Show(this, "The report is ready:\n" + Path.GetFileName((string)path) + "\n\nIt has logs, your settings and your PC's hardware. " +
+                if (Sure("The report is ready:\n" + Path.GetFileName((string)path) + "\n\nIt has logs, your settings and your PC's hardware. " +
                                     "It has no game files or saves, and nothing was sent.\n\nOpen GitHub now? Say what happened and drag the zip into the text. " +
-                                    "Everyone can read it there.", "Madden 25 PC", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                                    "Everyone can read it there.", "Open GitHub", "Not now"))
                     Guard(delegate { Process.Start(Report.IssuePage); });
             });
         }
@@ -873,7 +959,7 @@ namespace Madden25
             if (release != null) { if (clicked) ShowRelease(); return; }
             if (asking) return;
             asking = true;
-            if (clicked) status.Text = "Checking for updates...";
+            if (clicked && !Updater.IsManaged) status.Text = "Checking for updates...";
             bool early = settings.Beta;
             InBackground(delegate { return Updater.Find(early); }, delegate(object found, Exception error)
             {
@@ -893,7 +979,7 @@ namespace Madden25
                 else if (clicked && job == null)
                 {
                     ShowInstalledNews();
-                    status.Text = error == null ? "You have the newest version, " + Updater.CurrentText + "." : "Could not check for updates. Try again later.";
+                    status.Text = Updater.IsManaged ? "RecompLauncher keeps this up to date." : error == null ? "You have the newest version, " + Updater.CurrentText + "." : "Could not check for updates. Try again later.";
                 }
                 else if (page == Page.Home && job == null && settings.Seen != Updater.CurrentText)
                 {
@@ -990,8 +1076,32 @@ namespace Madden25
             AddButton(news, "Later", 296, 422, 110, delegate { Press(Keys.Escape); });
         }
 
+        Ask stopping;
+
+        // Returns true when the build ended because the player wanted it.
+        bool StopBuild()
+        {
+            Job build = job;
+            if (build == null || build.Kind != JobKind.Update || stopping != null) return false;
+            stopping = new Ask("Stop building the game?\n\nWhat is done stays, so the next build goes on from there.", "Stop building", "Keep building", true);
+            DialogResult answer;
+            try { answer = Open(stopping); }
+            finally { stopping = null; }
+            // It can have ended by itself while the question was open.
+            if (answer != DialogResult.Yes || job != build) return false;
+            job = null;
+            try { build.Stop(); }
+            finally
+            {
+                ShowState();
+                Recheck();
+            }
+            return true;
+        }
+
         void OnPlay()
         {
+            if (job != null && job.Kind == JobKind.Update) { StopBuild(); return; }
             if (job != null || updating || !known) return;
             if (!IsUsable(iso)) { ChooseIso(); return; }
             if (Project.IsGameRunning()) { Problem("The game is already running."); return; }
@@ -1054,6 +1164,7 @@ namespace Madden25
         {
             Job done = job;
             job = null;
+            if (stopping != null) stopping.DialogResult = DialogResult.No;
             if (done.Kind == JobKind.Update)
             {
                 if (done.ExitCode == 0)
@@ -1094,8 +1205,7 @@ namespace Madden25
         {
             if (job != null && job.Kind != JobKind.Game && e.CloseReason == CloseReason.UserClosing)
             {
-                e.Cancel = true;
-                Problem("The game is still building. You can close this window when it is done.");
+                e.Cancel = !StopBuild();
                 return;
             }
             if (updating && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }

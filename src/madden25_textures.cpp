@@ -55,7 +55,7 @@ class Textures {
 
   void See(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory) {
     const textures::Format* format = textures::FindFormat(load.format);
-    if (!format || !load.tiled || load.layers != 1 || load.width < 32 || load.height < 32) return;
+    if (!format || !load.tiled || !load.layers || load.width < 32 || load.height < 32) return;
     const bool wanted = sizes_.contains({load.width, load.height, format});
     if (!wanted && save_.empty()) return;
     const steady_clock::time_point begin = steady_clock::now();
@@ -111,10 +111,20 @@ class Textures {
       return span ? std::span(reinterpret_cast<const uint8_t*>(span->data()), span->size()) : std::span<const uint8_t>();
     };
     const bool smaller = load.mip_address && load.mip_address != load.address && load.mip_size;
-    const std::vector<Level> levels = textures::GetLevels(load.width, load.height, format, load.pitch,
-                                                          smaller ? load.mip_max_level : 0, load.packed_mips);
+    std::vector<Level> levels = textures::GetLevels(load.width, load.height, format, load.pitch,
+                                                    smaller ? load.mip_max_level : 0, load.packed_mips, load.layers);
     if (levels.empty()) return;
     const std::span<const uint8_t> base = open(load.address, load.size);
+    // Each picture of a stack has a file of its own.
+    for (uint32_t layer = 0; layer < load.layers; ++layer) {
+      HandleLayer(load, format, levels, memory, base, open, smaller);
+      for (Level& level : levels) level.offset += level.layer;
+    }
+  }
+
+  template <typename Open>
+  void HandleLayer(const rex::gpu::TextureLoad& load, const textures::Format& format, const std::vector<Level>& levels,
+                   rex::IPhysicalMemory& memory, std::span<const uint8_t> base, const Open& open, bool smaller) {
     const auto quick = textures::GetQuickHash(levels[0], format, base);
     if (!quick || (save_.empty() && !quick_.contains(*quick))) return;
     const std::vector<uint8_t> first = textures::Read(levels[0], format, base);
@@ -173,8 +183,8 @@ class Textures {
   }
 
   // What the game draws itself changes all the time. Only textures that stay are saved.
-  bool IsMoving(const rex::gpu::TextureLoad& load) {
-    Place& place = places_[{load.address, load.width, load.height}];
+  bool IsMoving(const rex::gpu::TextureLoad& load, uint32_t offset) {
+    Place& place = places_[{load.address + offset, load.width, load.height}];
     const steady_clock::time_point now = steady_clock::now();
     place.changes = now - place.last < std::chrono::milliseconds(500) ? place.changes + 1 : 0;
     place.last = now;
@@ -183,7 +193,7 @@ class Textures {
 
   void Save(const rex::gpu::TextureLoad& load, const Name& name, const std::vector<Level>& levels,
             std::span<const uint8_t> base, std::span<const uint8_t> smaller) {
-    if (IsMoving(load) || known_.contains(name)) return;
+    if (IsMoving(load, levels[0].offset) || known_.contains(name)) return;
     if (saved_bytes_ > kMostBytes) {
       if (!full_) REXLOG_WARN("Textures: 4 GB are saved, which is the most");
       full_ = true;
@@ -214,7 +224,7 @@ class Textures {
     }
     char line[160];
     std::snprintf(line, sizeof(line), "%.2f,%s,%08x,%zu,%u,%d\n", std::chrono::duration<double>(steady_clock::now() - start_).count(),
-                  name.Text().c_str(), load.address, levels.size(), load.endianness, whole);
+                  name.Text().c_str(), load.address + levels[0].offset, levels.size(), load.endianness, whole);
     list_ << line << std::flush;
   }
 

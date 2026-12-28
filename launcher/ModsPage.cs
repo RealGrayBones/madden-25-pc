@@ -1,4 +1,4 @@
-// The page with the player's texture packs.
+// The page with the player's packs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -101,7 +101,7 @@ namespace Madden25
             Sheet about = new Sheet();
             about.Dark = true;
             Place(about, Tile.Space, Tile.Space, Art.PageWidth, note);
-            Caption text = MakeCaption("Work in progress: only texture packs work right now. Find and share packs in the mod sharing channel on our Discord.",
+            Caption text = MakeCaption("Work in progress: textures work, and rosters are new. Find and share packs in the mod sharing channel on our Discord.",
                                        14, Theme.Text, 16, 4, Art.PageWidth - 170, note - 8);
             text.OnPanel = true;
             about.Controls.Add(text);
@@ -119,7 +119,7 @@ namespace Madden25
             {
                 TexturePack pack = packs[index];
                 row.Text = pack.Name;
-                row.More = pack.Textures.Count + (pack.Textures.Count == 1 ? " texture, " : " textures, ") + Disk.Show(pack.Size);
+                row.More = (pack.HasRoster ? "Roster, " : "") + (pack.HasRoster && pack.Textures.Count == 0 ? "" : pack.Textures.Count + (pack.Textures.Count == 1 ? " texture, " : " textures, ")) + Disk.Show(pack.Size);
                 row.Side = pack.On ? "On" : "Off";
             };
             packList.Changed += ShowPack;
@@ -141,7 +141,8 @@ namespace Madden25
             for (int i = 0; i < modButtons.Length; i++) Place(modButtons[i], Tile.Space + i * (part + gap), y, part, 44);
             packButtons = new FlatButton[]
             {
-                AddButton(packCard, "Turn off", 24, (int)(Art.PageHeight - top) - 68, 150, TurnPack), AddButton(packCard, "Delete", 184, (int)(Art.PageHeight - top) - 68, 110, DeletePack)
+                AddButton(packCard, "Turn off", 24, (int)(Art.PageHeight - top) - 68, 150, TurnPack), AddButton(packCard, "Delete", 184, (int)(Art.PageHeight - top) - 68, 110, DeletePack),
+                AddButton(packCard, "Make roster", 304, (int)(Art.PageHeight - top) - 68, 140, MakeRoster)
             };
         }
 
@@ -176,7 +177,8 @@ namespace Madden25
                 packCard.Body = pack.About != "" ? pack.About + "\n" : "";
                 if (pack.Problem != null) packCard.Body = (pack.Problems == 1 ? "One file does not work. " : pack.Problems + " files do not work. ") + pack.Problem + ".";
                 else if (winner != null) packCard.Body += shared + " of its textures are also in " + winner.Name + ", which goes first by name.";
-                else if (pack.Textures.Count == 0) packCard.Body += "This folder has no textures for the game.";
+                else if (pack.HasRoster) packCard.Body += "Make roster puts its changes into a copy of your roster. Then load " + Saves.RosterNameFor(pack.Name) + " in the game.";
+                else if (pack.Textures.Count == 0) packCard.Body += "This folder has nothing for the game.";
                 else if (pack.About == "") packCard.Body += (pack.On ? "The game shows it the next time it starts." : "It is off. The game shows its own pictures.") +
                                                                 (pack.Preview == null ? "\nFor a picture here, put a preview.jpg in its folder." : "");
                 packButtons[0].Text = pack.On ? "Turn off" : "Turn on";
@@ -184,11 +186,12 @@ namespace Madden25
             }
             else
             {
-                packCard.Head = "No texture packs yet";
-                packCard.Body = "A pack changes how uniforms, helmets, fields and logos look. Import a zip that somebody made, or make your own.";
+                packCard.Head = "No packs yet";
+                packCard.Body = "A pack changes how uniforms, helmets, fields and logos look, or who plays for a team. Import a zip that somebody made, or make your own.";
                 packCard.Show(null);
             }
             foreach (FlatButton button in packButtons) { button.Visible = any; button.Enabled = !modsBusy; }
+            packButtons[2].Visible = any && packs[packList.Chosen].HasRoster;
             foreach (FlatButton button in modButtons) button.Enabled = !modsBusy;
             packCard.Invalidate();
         }
@@ -214,11 +217,11 @@ namespace Madden25
         {
             using (OpenFileDialog dialog = new OpenFileDialog())
             {
-                dialog.Title = "Choose a texture pack";
-                dialog.Filter = "Texture packs (*.zip)|*.zip";
+                dialog.Title = "Choose a pack";
+                dialog.Filter = "Packs (*.zip)|*.zip";
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 string file = dialog.FileName;
-                WithMods("Importing the pack...", "The pack is on. You see it the next time the game starts.", delegate { Mods.Import(file); });
+                WithMods("Importing the pack...", "The pack is on. Textures show the next time the game starts.", delegate { Mods.Import(file); });
             }
         }
 
@@ -228,6 +231,12 @@ namespace Madden25
             Mods.Turn(pack, !pack.On);
             LoadMods();
             status.Text = pack.Name + (pack.On ? " is off." : " is on.") + " You see it the next time the game starts.";
+        }
+
+        void MakeRoster()
+        {
+            TexturePack pack = packs[packList.Chosen];
+            WithMods("Making the roster...", "Load " + Saves.RosterNameFor(pack.Name) + " in the game. Your own roster is unchanged.", delegate { Mods.MakeRoster(pack); });
         }
 
         void DeletePack()
@@ -245,6 +254,8 @@ namespace Madden25
             if (!Sure("To make a pack, you need the game's own textures to paint on.\n\nThe game starts now and saves each one that you see in mods\\saved-textures. It stutters while it does that, " +
                       "so just show the teams that you want to change and quit.\n\nThe guide on this page explains the rest.\n\n" +
                       "The saved ones belong to the game's makers, so do not share them. Start now?")) return;
+            try { Mods.ListPlayers(); }
+            catch (InvalidDataException) { }  // Only pictures then
             StartGame(true);
             ShowState();
         }

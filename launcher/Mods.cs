@@ -1,4 +1,4 @@
-// The player's texture packs. Each is a folder with .dds files in mods\textures, and the ones that are off are in
+// The player's packs. Each is a folder with .dds files, a roster.csv or a teams.csv in mods\textures, and the ones that are off are in
 // mods\textures-off. The game reads mods\textures itself, so this works with any launcher. C# 5 only, like the rest.
 using System;
 using System.Collections.Generic;
@@ -14,7 +14,10 @@ namespace Madden25
         public bool On;
         public long Size;
         // The part of a file's name that says which texture it is for
-        public List<string> Textures = new List<string>();
+        public HashSet<string> Textures = new HashSet<string>();
+        // Its changes to players and teams, or null
+        public string Players, Teams;
+        public bool HasRoster { get { return Players != null || Teams != null; } }
         public string Preview, About = "";
         // The first file that the game cannot use and why, and how many there are
         public string Problem;
@@ -25,6 +28,8 @@ namespace Madden25
     {
         const long MostBytes = 4L * 1024 * 1024 * 1024;
         const int MostFiles = 20000;
+        const long MostTable = 4 * 1024 * 1024;
+        public static string PlayerList { get { return Project.At("mods", "players.csv"); } }
         public static string OnFolder { get { return Project.At("mods", "textures"); } }
         public static string OffFolder { get { return Project.At("mods", "textures-off"); } }
         public static string SavedFolder { get { return Project.At("mods", "saved-textures"); } }
@@ -91,11 +96,13 @@ namespace Madden25
                     {
                         pack.Size += new FileInfo(file).Length;
                         string texture = TextureOf(file);
-                        if (texture != null && !pack.Textures.Contains(texture)) pack.Textures.Add(texture);
+                        if (texture != null) pack.Textures.Add(texture);
                         string problem = texture != null ? Check(file, texture) : file.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) ? "its name does not begin like the saved one" : null;
                         if (problem != null && pack.Problems++ == 0) pack.Problem = Path.GetFileName(file) + ": " + problem;
                         string name = Path.GetFileName(file).ToLowerInvariant();
                         if (name == "preview.jpg" || name == "preview.png") pack.Preview = file;
+                        if (name == RosterMod.PlayersFile) pack.Players = file;
+                        if (name == RosterMod.TeamsFile) pack.Teams = file;
                         if (name == "about.txt" && new FileInfo(file).Length < 4096) pack.About = Regex.Replace(File.ReadAllText(file), @"\s+", " ").Trim();
                     }
                     packs.Add(pack);
@@ -113,11 +120,41 @@ namespace Madden25
             foreach (TexturePack other in all)
             {
                 if (!other.On || other == pack || string.CompareOrdinal(other.Name, pack.Name) > 0) continue;
-                HashSet<string> theirs = new HashSet<string>(other.Textures);
-                foreach (string texture in pack.Textures) if (theirs.Contains(texture)) shared++;
+                foreach (string texture in pack.Textures) if (other.Textures.Contains(texture)) shared++;
                 if (shared > 0) return other;
             }
             return null;
+        }
+
+        static string TextOf(string file)
+        {
+            if (file == null) return null;
+            if (new FileInfo(file).Length > MostTable) throw new InvalidDataException(Path.GetFileName(file) + " is too large.");
+            return File.ReadAllText(file);
+        }
+
+        // Puts the pack's changes into a copy of the player's roster. Returns the name of the new save.
+        public static string MakeRoster(TexturePack pack)
+        {
+            CheckGame();
+            string own = Saves.OwnRoster();
+            if (own == null) throw new InvalidOperationException("Save a roster in the game once, then try again. The pack's changes go into a copy of it.");
+            RosterMod.Result made = RosterMod.Apply(File.ReadAllBytes(Saves.RosterFile(own)), TextOf(pack.Players), TextOf(pack.Teams));
+            string name = Saves.RosterNameFor(pack.Name);
+            Saves.AddRoster(name, own, made.File);
+            return name;
+        }
+
+        // For people who make a pack: all players of the own roster with their ids. False without a roster.
+        public static bool ListPlayers()
+        {
+            string own = Saves.OwnRoster();
+            if (own == null) return false;
+            string list = RosterMod.List(File.ReadAllBytes(Saves.RosterFile(own)));
+            Directory.CreateDirectory(Path.GetDirectoryName(PlayerList));
+            // With the mark that tells a spreadsheet how the letters are stored.
+            File.WriteAllText(PlayerList, list, new System.Text.UTF8Encoding(true));
+            return true;
         }
 
         static void CheckGame()
@@ -140,7 +177,7 @@ namespace Madden25
             Directory.Delete(pack.Folder, true);
         }
 
-        // Takes only pictures and the text about them, so a pack can never bring a program. Returns the name of the pack.
+        // Takes only pictures, tables and the text about them, so a pack can never bring a program. Returns the name of the pack.
         public static string Import(string path)
         {
             CheckGame();
@@ -153,7 +190,7 @@ namespace Madden25
             if (Directory.Exists(unfinished)) Directory.Delete(unfinished, true);
             try
             {
-                int textures = 0, files = 0;
+                int textures = 0, tables = 0, files = 0;
                 long left = MostBytes;
                 using (FileStream source = File.OpenRead(path))
                 using (ZipArchive zip = new ZipArchive(source, ZipArchiveMode.Read))
@@ -170,9 +207,10 @@ namespace Madden25
                         Directory.CreateDirectory(Path.GetDirectoryName(to));
                         left -= Copy(entry, to, left);
                         if (texture) textures++;
+                        if (file.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)) tables++;
                     }
                 }
-                if (textures == 0) throw new InvalidDataException("This zip has no textures for this game. Their names look like 0123456789abcdef-1024x512-dxt5.dds.");
+                if (textures + tables == 0) throw new InvalidDataException("This zip has nothing for this game. Textures have names like 0123456789abcdef-1024x512-dxt5.dds, and rosters are a roster.csv or teams.csv.");
                 Directory.CreateDirectory(OnFolder);
                 Directory.Move(unfinished, target);
                 return name;
@@ -207,7 +245,7 @@ namespace Madden25
         {
             string[] parts = name.Replace('\\', '/').Split('/');
             string last = parts[parts.Length - 1].ToLowerInvariant();
-            if (!last.EndsWith(".dds", StringComparison.Ordinal) && last != "preview.jpg" && last != "preview.png" && last != "about.txt") return null;
+            if (!last.EndsWith(".dds", StringComparison.Ordinal) && last != "preview.jpg" && last != "preview.png" && last != "about.txt" && last != RosterMod.PlayersFile && last != RosterMod.TeamsFile) return null;
             for (int i = 0; i < parts.Length; i++)
             {
                 if (parts[i].Trim(' ', '.') == "" || parts[i].Length > 120 || parts[i].IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || parts[i].IndexOf(':') >= 0) return null;

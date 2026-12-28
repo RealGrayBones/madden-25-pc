@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -201,8 +202,9 @@ namespace Madden25
             }
             if (settings.Iso == "" || !File.Exists(settings.Iso))
             {
+                // Otherwise it keeps the place, because the drive can be back the next time.
                 string[] found = Directory.GetFiles(Project.Root, "*.iso");
-                settings.Iso = found.Length == 1 ? found[0] : "";
+                if (found.Length == 1) settings.Iso = found[0];
             }
             return settings;
         }
@@ -482,6 +484,45 @@ namespace Madden25
         }
     }
 
+    // A program and all that it starts. Windows ends them when this program ends, however that happens.
+    class ProcessGroup
+    {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr security, string name);
+        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int kind, byte[] information, int size);
+        [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+
+        readonly Process process;
+        readonly IntPtr job;
+
+        public ProcessGroup(Process process)
+        {
+            this.process = process;
+            try
+            {
+                IntPtr made = CreateJobObject(IntPtr.Zero, null);
+                if (made == IntPtr.Zero) return;
+                // JOBOBJECT_EXTENDED_LIMIT_INFORMATION with only JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, which stands at 16.
+                byte[] limits = new byte[IntPtr.Size == 8 ? 144 : 112];
+                BitConverter.GetBytes(0x2000).CopyTo(limits, 16);
+                // Never closed here: Windows does it when the launcher ends.
+                if (SetInformationJobObject(made, 9, limits, limits.Length) && AssignProcessToJobObject(made, process.Handle)) job = made;
+            }
+            catch (DllNotFoundException) { }
+            catch (InvalidOperationException) { }  // It has ended already.
+        }
+
+        public void End()
+        {
+            if (job != IntPtr.Zero && TerminateJobObject(job, 1)) return;
+            if (process.HasExited) return;
+            ProcessStartInfo info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/T /F /PID " + process.Id);
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            using (Process end = Process.Start(info)) end.WaitForExit(5000);
+        }
+    }
+
     enum JobKind { Update, Game }
 
     // One of the scripts in tools, run without a console window.
@@ -491,6 +532,7 @@ namespace Madden25
         public readonly DateTime Started = DateTime.Now;
         readonly Process process;
         readonly StringBuilder errors = new StringBuilder();
+        readonly ProcessGroup group;
 
         Job(JobKind kind, string arguments, BuildProgress progress)
         {
@@ -511,7 +553,16 @@ namespace Madden25
                 if (e.Data != null) lock (errors) errors.AppendLine(e.Data);
             };
             process.Start();
+            // A build ends together with the launcher, so that there are never two. A game does not.
+            if (kind == JobKind.Update) group = new ProcessGroup(process);
             process.BeginErrorReadLine();
+        }
+
+        // Ends a build with everything that it started. The next one goes on from what is done.
+        public void Stop()
+        {
+            if (group != null) group.End();
+            process.WaitForExit(5000);
         }
 
         static string ProgressFile { get { return Path.Combine(Project.Reports, "update-progress.txt"); } }

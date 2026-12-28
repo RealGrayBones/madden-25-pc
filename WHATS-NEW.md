@@ -1,3 +1,40 @@
+# Version 0.3.0-beta.3
+
+This version makes 120 FPS much steadier, adds roster packs, and fixes places where you could get stuck in the launcher.
+
+**If you see a bug, set the frame rate to 60 first.** Anything above 60 is experimental. If the bug is still there at 60, please report it.
+
+## New
+
+- **Roster packs**: a pack can change names, numbers, teams, positions and ratings. Press **Make roster** on the Mods page and load the new roster in the game. Your own roster stays as it is.
+- **Jersey numbers and letters**: texture packs can change them now.
+- **PlayStation controllers in the launcher**: PlayStation 4 and 5 controllers work in its menus, and it shows their buttons.
+- **Stop a build**: press the Building tile or close the window. The next build goes on from there.
+- **RecompLauncher**: any frame rate from 30 to 240 works, and a new setting opens our launcher first.
+
+## Changed
+
+- Matches at 120 FPS are much steadier. On our test PC at 1440p the average went from 101 to 120 FPS, and late frames from 26% to 1%.
+- 60 FPS uses less of your processor in menus.
+- You can answer the launcher's questions with a controller.
+- When the drive with your ISO is not connected, the launcher remembers where the ISO was.
+- Opening the launcher twice brings the open one to the front.
+
+## Fixed
+
+- Freezes of up to a second when the game is on a slow hard disk.
+- The game no longer slows down when Windows is slow to show its pictures.
+- Stretches at 59 FPS with 120 selected.
+- Wrong letters in player names and the other team's jersey on a player should be gone. Tell us if you still see one.
+- The launcher says so when it could not update itself, instead of failing silently.
+
+## Known problems
+
+- There can be short hitches when a scene changes.
+- The Mods page takes texture and roster packs. Other kinds of mods do not work yet.
+- PlayStation controllers have not been tested with a real one yet, in the launcher or in the game.
+- Nobody has reported a test on an AMD or Intel graphics card yet.
+
 # Version 0.3.0-beta.2
 
 This version adds texture packs, lets you change your keys and buttons, and shows the right buttons for your controller.

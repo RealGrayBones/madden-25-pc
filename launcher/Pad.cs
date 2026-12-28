@@ -1,4 +1,4 @@
-// Reads a controller for the launcher's menu, through the XInput that is part of Windows.
+// Reads a controller for the launcher's menu, through the XInput that is part of Windows. PlayStation.cs reads the others.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -25,16 +25,43 @@ namespace Madden25
         bool missing;
         // The player uses a controller, and not the keyboard or the mouse.
         public static bool InUse;
+        // The last one that was used is a PlayStation controller, so the hints show its buttons.
+        public static bool Sony;
+        readonly PlayStation sony = new PlayStation();
         int wait;
+        bool fresh;
+
+        public static string A { get { return Sony ? "X" : "A"; } }
+        public static string B { get { return Sony ? "O" : "B"; } }
+        public static string LB { get { return Sony ? "L1" : "LB"; } }
+        public static string RB { get { return Sony ? "R1" : "RB"; } }
+
+        public void Start() { sony.Start(); }
+
+        // While another window is in front. What is held when the launcher comes back was not pressed for it.
+        public void Rest()
+        {
+            fresh = true;
+            sony.Forget();
+        }
 
         // The keys that the controllers press now. Directions repeat while they are held. Call it every 40 ms.
         public List<Keys> Read()
         {
             List<Keys> keys = new List<Keys>();
-            // Asking for a controller that is not there is slow, so ask less often then.
-            if (missing || wait-- > 0) return keys;
-            bool any = false;
             bool[] down = new bool[8];
+            // Asking for a controller that is not there is slow, so ask less often then.
+            if (!missing && wait-- <= 0 && !ReadXbox(down)) wait = 50;
+            if (Array.IndexOf(down, true) >= 0) Sony = false;
+            if (sony.AddTo(down)) Sony = true;
+            Apply(down, keys);
+            return keys;
+        }
+
+        // False when there is none.
+        bool ReadXbox(bool[] down)
+        {
+            bool any = false;
             try
             {
                 for (int user = 0; user < 4; user++)
@@ -54,18 +81,17 @@ namespace Madden25
             }
             catch (DllNotFoundException) { missing = true; }
             catch (EntryPointNotFoundException) { missing = true; }
-            if (!any) wait = 50;
-            Apply(down, keys);
-            return keys;
+            return any;
         }
 
         void Apply(bool[] down, List<Keys> keys)
         {
             for (int i = 0; i < down.Length; i++)
             {
-                held[i] = down[i] ? held[i] + 1 : 0;
+                held[i] = down[i] ? held[i] + (fresh ? 2 : 1) : 0;
                 if (held[i] == 1 || i < 4 && held[i] > Again && (held[i] - Again) % Repeat == 0) keys.Add(Order[i]);
             }
+            fresh = false;
         }
     }
 }
