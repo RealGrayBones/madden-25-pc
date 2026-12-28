@@ -211,7 +211,9 @@ def save(png, dds):
         levels += 1
         if image.size == (1, 1):
             break
-        image = image.resize((max(image.width // 2, 1), max(image.height // 2, 1)), Image.BOX)
+        size = max(image.width // 2, 1), max(image.height // 2, 1)
+        # Each channel on its own, because Pillow makes the color under transparent parts black otherwise
+        image = Image.merge("RGBA", [band.resize(size, Image.BOX) for band in image.split()])
     plain = kind == "argb"
     size = w * h * 4 if plain else (w // 4) * (h // 4) * (8 if kind == "dxt1" else 16)
     head = struct.pack("<4s7I44x", b"DDS ", 124, 0x21007 | (8 if plain else 0x80000), h, w, w * 4 if plain else size, 0, levels)
