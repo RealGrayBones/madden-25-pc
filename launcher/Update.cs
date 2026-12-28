@@ -54,10 +54,15 @@ namespace Madden25
             return new Version(int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value), int.Parse(match.Groups[3].Value), test);
         }
 
+        // RecompLauncher installs new versions itself and sets this for what it starts. Replacing files here would
+        // break its own updates.
+        public static bool IsManaged { get { return Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1"; } }
+
         // The newest release, or null when this is the newest. Test versions only if the player wants them.
         // Its notes have all versions since the installed one, and then the older ones.
         public static Release Find(bool beta)
         {
+            if (IsManaged) return null;
             JavaScriptSerializer reader = new JavaScriptSerializer();
             reader.MaxJsonLength = MaxSize;
             string answer = Encoding.UTF8.GetString(Get(all));
@@ -134,6 +139,7 @@ namespace Madden25
 
         public static void Install(Release release)
         {
+            if (IsManaged) throw new InvalidOperationException("RecompLauncher keeps this up to date.");
             if (Project.IsGameRunning()) throw new InvalidOperationException("Close the game first, then update.");
             Dictionary<string, byte[]> files = release.Package != null
                 ? Unpack(Get(release.Package), 0) : Unpack(Get(string.Format(archive, release.Tag)), 1);

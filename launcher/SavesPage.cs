@@ -401,8 +401,9 @@ namespace Madden25
             if (job != null || updating || !known) return;
             if (Project.IsGameRunning()) { Problem("Close the game first, then try again."); return; }
             // Here the files can be newer than any release.
-            bool own = Directory.Exists(Project.At("release"));
+            bool own = Directory.Exists(Project.At("release")), keep = own || Updater.IsManaged;
             if (!Sure((own ? "This folder makes the releases, so its files stay as they are. Only the game is built again."
+                           : keep ? "RecompLauncher keeps the files up to date, so they stay as they are. Only the game is built again."
                            : "This gets the files of version " + Updater.CurrentText + " again and builds the game from the start. It takes about as long as the first time.") +
                       "\n\nYour ISO, saves and settings stay. Go on?")) return;
             bool toolsToo = Toolchain.HasOwn() && Sure("Get the build tools again too?\n\nThat is about 450 MB. Choose Yes if building keeps failing, or No to keep them.");
@@ -412,7 +413,7 @@ namespace Madden25
             InBackground(delegate
             {
                 Saves.Backup(true);
-                if (!own) Updater.Install(Updater.FindInstalled());
+                if (!keep) Updater.Install(Updater.FindInstalled());
                 foreach (string folder in new string[] { Project.At("out", "build"), Project.At("generated"), toolsToo ? Project.At("toolchain", "build") : "" })
                     if (folder != "" && Directory.Exists(folder)) Directory.Delete(folder, true);
                 // Without these, the next build makes the game's code again too.
@@ -422,7 +423,7 @@ namespace Madden25
             }, delegate(object nothing, Exception error)
             {
                 updating = repairing = false;
-                if (error == null && !own) { Program.Rebuild(); Close(); return; }
+                if (error == null && !keep) { Program.Rebuild(); Close(); return; }
                 ShowState();
                 Recheck();
                 if (error != null) Problem("The repair did not work.\n\n" + error.Message);
