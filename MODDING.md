@@ -122,7 +122,7 @@ helmet, the shine has the shape of the old logo. If you paint over that logo, pu
 2. Paint on top of that picture. Do not generate a new one, because every seam and area has to stay where it is.
 3. Keep the folds and stitches. To change a color, multiply the new color by the brightness of the old pixel instead of
    filling the area with one flat color.
-4. Do not paint names or numbers of players. The game puts them on.
+4. Do not paint names or numbers of players on the jersey. The game puts them on, from pictures of their own.
 5. Look at your PNG next to the original before you save it.
 
 **What goes together.** A uniform is a jersey (1024 x 2048), pants (1024 x 512) and a helmet (1024 x 512), all `dxt5`.
@@ -301,6 +301,10 @@ These are from the Falcons and the Buccaneers. Other teams should be the same.
 - The game makes the small uniforms of the crowd and the sideline from the big ones, so you do not have to change them.
 - The field is saved more than once, because the game makes copies of it. Change the first one that was saved.
 - The numbers and names on the jersey are not part of it. The game puts them on.
+- Each digit from 0 to 9 is a picture of its own, 256 x 256, `dxt5`. The letters for names seem to be 64 x 128, `dxt3`.
+  Nobody has made a pack with them yet. Start from the copies in `mods\saved-textures\with-alpha`, because the shape of a digit
+  can be in its transparency, and put `own-shine` into the name of your file so that the game uses yours.
+- If two uniforms use the same digits, a pack changes both.
 
 ## Something does not work
 
