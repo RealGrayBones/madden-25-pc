@@ -1,0 +1,2 @@
+# Git must not change the line endings, or the patch does not apply.
+patches/*.diff -text

@@ -51,6 +51,12 @@ applies it. For each change, this page records the symptom, the evidence, the re
   frames. All others are copied until they have repeated for 60 frames, and count as new after 300 frames
   without use. On the recorded list all 12 sets are copied, in 0.9 s in total, and the largest copy in play
   stays at 5 MB. The user confirmed the helmets in the game. The broken crowd is another fault, see 9.
+- **Update 3:** at 120 FPS, 11.5 % of the time in play was spent at 59 FPS (run-20261227-213151, 1440p). The game waited for the GPU in
+  streaks of 59, 119 or 237 frames, about one for each play. The crowd (2048x256 and three smaller levels) is made every second or fourth
+  frame. It was forgotten after 300 frames, which is 2.5 s at 120 FPS, and its number of bytes changes a little between plays, so it
+  counted as a new image and was copied 60 times again. Now an image is known by its place and its shape, an effect is remembered for
+  3,600 frames, and after that it is copied 8 times and not 60. On the two recorded lists the frames with a copy fall from 976 to 386
+  and from 638 to 505, and only the crowd and two images of at most 96x45 are copied less. Not measured in the game yet.
 - **Files:** `src/gpu/xenos/resolve_recurrence.h`, `command_processor.*`, `xenos_settings.h`,
   `d3d12/command_processor.*`, `tests/unit/gpu/resolve_recurrence_test.cpp`, `tests/unit/CMakeLists.txt`
 
@@ -173,7 +179,7 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Change:** the texture cache keeps a copy of up to 16 linear 8_8_8_8 textures of at most 256 KB, and compares them with guest memory
   every 16 frames. One that differs without being marked as changed is logged and loaded again.
 - **Tests:** a unit test with a write that the watch does not see. The normal path had no old copy in 174,634 loads on Linux, with three
-  threads writing. In the game the message never came, so this did not fix the letters. Patch 15 did.
+  threads writing. In the game the message never came, so this did not fix the letters.
 - **Files:** `src/gpu/xenos/pipeline/texture/cache.*`, `src/gpu/xenos/shared_memory.*`, `tests/unit/gpu/texture_cache_test.cpp`
 
 ## 15. Texture numbers are marked as different between draws
@@ -183,5 +189,64 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Possible cause:** with bindless resources a shader finds its texture by a number, and the bytecode says that the number is the same for everything
   that runs together. When a GPU runs small draws that follow each other together, one can get the texture of the other.
 - **Change:** the texture and sampler numbers have the mark of `NonUniformResourceIndex`. Direct3D 12 only. A unit test checks the bytecode.
-- **Result:** the letters were wrong in 41 % of the frames of a clip before, and right in every clip and match since, on one PC (RTX 5070 Ti).
+- **Result:** not a full fix. The letters were wrong in 41 % of the frames of a clip before, then right in several matches, and wrong again in
+  run-20261227-223817, on one PC (RTX 5070 Ti). Whether it helps at all is open. With
+  `gpu.d3d12.bindless=false` a whole match was clean (run-20261227-231633), at the same speed or better. `tools/4-boot.ps1` sets that now, so this
+  patch has no effect in the game.
 - **Files:** `src/gpu/xenos/format/dxbc.h`, `src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp`, `tests/unit/gpu/dxbc_operand_test.cpp`
+
+## 16. Unchanged vertices are not sent to the graphics card in every frame
+- **Symptom:** at 1440p and 120 FPS, 16 to 25 % of the frames in play are late (run-20261228-003138, -003648, -004248), and the thread that
+  records the draws is never idle.
+- **Evidence:** a frame uploads about 12 MB in 900 to 1,000 pieces, but only 6 or 7 writes of the game are seen in it, which can
+  invalidate at most 256 KB each. `clear_memory_page_state` marks everything that the processor wrote as old at the end of each frame.
+- **Change:** `gpu.xenos.clear_memory_page_state_frames` spreads that over a number of frames, 60 in `tools/4-boot.ps1`. A write that the
+  engine sees is still uploaded at once. One that it missed would show for at most about half a second at 120 FPS.
+  The default of the engine stays 1, every frame.
+- **Tests:** four unit tests with a stand-in for the graphics card. In a match at 1440p (run-20261228-013230) a frame uploads 0.7 MB in 51
+  pieces, 119.5 FPS instead of 101.5, 1.7 % of the frames late instead of 25.7 %. The picture looked right.
+- **Files:** `src/gpu/xenos/shared_memory.*`, `xenos_settings.h`, `d3d12/command_processor.cpp`, `vulkan/command_processor.cpp`,
+  `tests/unit/gpu/shared_memory_refresh_test.cpp`
+
+## 17. A late frame does not wait for a whole blank
+- **Symptom:** the frames of 120 FPS take 8.3, 12.5, 16.7 or 20.8 ms and nearly never anything between.
+- **Cause:** the game shows a picture at a vertical blank, and the launcher and the F1 menu asked for 240 of them per second. A picture that
+  was a little late waited 4.2 ms for the next one. They now ask for 960 at 120 FPS, the most that is a multiple of the frame rate.
+  At 60 FPS the launcher and the menu left the 60 blanks of the game, so there a late picture would wait 16.7 ms. They ask for 960 there
+  too now, and for 990 at 30. In the menu at 60 FPS the game used 1.17 processor cores before (sixty-120630-N1) and 0.31 now
+  (sixty-120721-N2), at the same speed.
+  With a graphics card that is 4 % too slow (menu at scale 7, 80 FPS wanted), one blank per picture shows 4 to 5 % of the pictures twice
+  as long, and 960 blanks none (eighty-125022-O1 to eighty-125243-O2). The average is the same, 76 to 77 FPS.
+- **Change:** in the engine, the wait for the blank looked at its value at most once per millisecond. The blank wakes it now.
+  The new counter `cp_wait_us` in `frames.csv` is the time in these waits, so it shows how much of a frame is work.
+- **Tests:** in the same match `cp_wait_us` is practically 0, so the gain comes from the 960 blanks, not from the wake.
+- **Files:** `src/gpu/xenos/command_processor.*`, `xenos_counters.h`, `xenos_graphics_driver_base.cpp`, and here `src/madden25_menu.cpp`,
+  `launcher/Core.cs`
+
+## 18. Timers for the thread that records the draws
+- **Symptom:** in the scene before a match a frame often takes 13 or 21 ms, and no counter covers the time (run-20261228-013230).
+- **Change:** new counters in `frames.csv`. `cp_cpu_us` is the time that the thread really ran. `cp_interrupt_us` is in the game's own
+  interrupt code, `cp_record_us` in writing the command list, `cp_submit_us` in handing it to Windows, `cp_present_us` in handing over the
+  finished picture. `ui_present_us` is the window thread in Present.
+- **Files:** `src/gpu/xenos/xenos_counters.h`, `command_processor.cpp`, `d3d12/command_processor.cpp`, `host/presenter.cpp`,
+  `host/d3d12/d3d12_presenter.cpp`
+
+## 19. Showing a picture does not hold up the drawing
+- **Symptom:** a menu with 171 draws runs at 87 FPS for a while and then at 120 with nothing changed (scene-020310-A). It depends on what
+  Windows does with the window, not on the game.
+- **Evidence:** in the slow part the thread that records the draws works 0.6 ms per frame and spends 10.8 ms in `ExecuteCommandLists`. At
+  the same time the window thread spends 11.2 ms in `Present`. Both use the same queue.
+- **Change:** the window thread waits on the swap chain's frame latency object before it starts a picture, so `Present` has nothing left to
+  wait for. V-Sync stays as it was. `ui_latency_wait_us` in `frames.csv` is that wait.
+- **Tests:** the slow state came back in the menu for 14 s (scene-021013-A). The game stayed at 120.3 FPS, 0.1 % late instead of 57 %.
+  The screen still got only 83 pictures per second, and only while another program was in front. Direct3D 12 only.
+- **Files:** `src/gpu/xenos/host/d3d12/d3d12_presenter.*`, `src/gpu/xenos/xenos_counters.h`
+
+## 20. The frame log is written by its own thread
+- **Symptom:** single frames of 0.1 to 1 s, in menus and in play, in which the thread that records the draws does nothing and no counter
+  covers the time. The game's own threads go on.
+- **Change:** that thread also wrote `frames.csv`, so a busy disk stopped it. A thread of its own writes the rows now, twice a second. A
+  crash loses the last half second. New counters: `cp_swap_us` for the whole hand-over, `cp_frame_end_us` for the end of the frame.
+- **Tests:** the unit tests of the frame log. In 6.2 minutes of the menu no frame took more than 100 ms, where 0.9 per minute were usual.
+  The disk is a hard disk, and slow writes to it still happened in that time without a late frame. Not measured in a match yet.
+- **Files:** `src/base/perf/counter.cpp`, `src/gpu/xenos/command_processor.cpp`, `xenos_counters.h`

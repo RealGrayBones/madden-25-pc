@@ -84,6 +84,12 @@ if ($Set -notmatch 'gpu\.xenos\.async_shader_compilation=') { $arguments += '--g
 # Above 720p, copy back the middle pixel of each group and not its corner. The corner can belong to the
 # pixel beside it, and one wrong pixel ruins compressed images such as the field. No effect at 720p.
 if ($Set -notmatch 'readback_resolve_half_pixel_offset=') { $arguments += '--gpu.xenos.readback_resolve_half_pixel_offset=true' }
+# With one shared list of textures, a draw sometimes shows the texture of the draw before it when the graphics card is
+# busy: the wrong letter in a name, or the other team's jersey. A list for each draw does not do that.
+if ($Set -notmatch 'gpu\.d3d12\.bindless=') { $arguments += '--gpu.d3d12.bindless=false' }
+# The engine sends all players and stadium parts to the graphics card again in every frame, 12 MB in 1,000 pieces. It also
+# notices each change on its own, so once in 60 frames is enough. The cost was on the thread that is the slowest at 120 FPS.
+if ($Set -notmatch 'clear_memory_page_state_frames=') { $arguments += '--gpu.xenos.clear_memory_page_state_frames=60' }
 foreach ($pair in ($Set -split ',')) {
   if ($pair.Trim() -eq '') { continue }
   if ($pair.Trim() -notmatch '^[a-z0-9_.]+=[A-Za-z0-9_.\-]*$') { throw "Not a setting: $pair" }
