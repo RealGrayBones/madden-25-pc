@@ -225,3 +225,13 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
   finished picture. `ui_present_us` is the window thread in Present.
 - **Files:** `src/gpu/xenos/xenos_counters.h`, `command_processor.cpp`, `d3d12/command_processor.cpp`, `host/presenter.cpp`,
   `host/d3d12/d3d12_presenter.cpp`
+
+## 19. Showing a picture does not hold up the drawing
+- **Symptom:** a menu with 171 draws runs at 87 FPS for a while and then at 120 with nothing changed (scene-020310-A). It depends on what
+  Windows does with the window, not on the game.
+- **Evidence:** in the slow part the thread that records the draws works 0.6 ms per frame and spends 10.8 ms in `ExecuteCommandLists`. At
+  the same time the window thread spends 11.2 ms in `Present`. Both use the same queue.
+- **Change:** the window thread waits on the swap chain's frame latency object before it starts a picture, so `Present` has nothing left to
+  wait for. V-Sync stays as it was. `ui_latency_wait_us` in `frames.csv` is that wait.
+- **Tests:** not measured in the game yet. Direct3D 12 only.
+- **Files:** `src/gpu/xenos/host/d3d12/d3d12_presenter.*`, `src/gpu/xenos/xenos_counters.h`

@@ -1938,7 +1938,7 @@ index 47eaedd..708041e 100644
        OperandAddress::Write(code);
      }
 diff --git a/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp b/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
-index 7be2011..64c988c 100644
+index 7be2011..6d21c5b 100644
 --- a/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
 +++ b/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
 @@ -25,6 +25,7 @@
@@ -1949,7 +1949,77 @@ index 7be2011..64c988c 100644
  #ifdef REXGLUE_ENABLE_PERF_COUNTERS
  #include <string>
  
-@@ -553,8 +554,14 @@ Presenter::PaintResult D3D12Presenter::DriverPaintAndPresent(bool execute_ui_dra
+@@ -93,7 +94,8 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(gpu::Surface& ne
+     bool swap_chain_resized = SUCCEEDED(paint_context_.swap_chain->ResizeBuffers(
+         0, static_cast<UINT>(new_swap_chain_width), static_cast<UINT>(new_swap_chain_height),
+         DXGI_FORMAT_UNKNOWN,
+-        paint_context_.swap_chain_allows_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0));
++        (paint_context_.swap_chain_allows_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0) |
++            DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT));
+     if (swap_chain_resized) {
+       for (u32 i = 0; i < PaintContext::kSwapChainBufferCount; ++i) {
+         if (FAILED(paint_context_.swap_chain->GetBuffer(
+@@ -131,7 +133,7 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(gpu::Surface& ne
+             : DXGI_SCALING_STRETCH;
+     swap_chain_desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+     swap_chain_desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+-    swap_chain_desc.Flags = 0;
++    swap_chain_desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+     if (provider_.GetSettings().allow_tearing.Get() && dxgi_supports_tearing_) {
+       swap_chain_desc.Flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+     }
+@@ -168,6 +170,12 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(gpu::Surface& ne
+     paint_context_.swap_chain_height = new_swap_chain_height;
+     paint_context_.swap_chain_allows_tearing =
+         (swap_chain_desc.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0;
++    if (FAILED(paint_context_.swap_chain->SetMaximumFrameLatency(PaintContext::kMaxFrameLatency))) {
++      REXUI_WARN("D3D12Presenter: Failed to set the frame latency of the swap chain");
++    }
++    paint_context_.frame_latency_waitable =
++        paint_context_.swap_chain->GetFrameLatencyWaitableObject();
++    paint_context_.frame_latency_acquired = false;
+     for (u32 i = 0; i < PaintContext::kSwapChainBufferCount; ++i) {
+       if (FAILED(paint_context_.swap_chain->GetBuffer(
+               i, IID_PPV_ARGS(&paint_context_.swap_chain_buffers[i])))) {
+@@ -261,13 +269,37 @@ void D3D12Presenter::PaintContext::DestroySwapChain() {
+   for (Microsoft::WRL::ComPtr<ID3D12Resource>& swap_chain_buffer_ref : swap_chain_buffers) {
+     swap_chain_buffer_ref.Reset();
+   }
++  if (frame_latency_waitable) {
++    CloseHandle(frame_latency_waitable);
++    frame_latency_waitable = nullptr;
++  }
++  frame_latency_acquired = false;
+   swap_chain.Reset();
+   swap_chain_allows_tearing = false;
+   swap_chain_height = 0;
+   swap_chain_width = 0;
+ }
+ 
++void D3D12Presenter::PaintContext::AwaitFrameLatency() {
++  if (!frame_latency_waitable || frame_latency_acquired) {
++    return;
++  }
++  // The timeout keeps the window alive if the display stops taking frames.
++  constexpr DWORD kTimeoutMs = 100;
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  const u64 wait_start = rex::Clock::GetHostTickCount();
++#endif
++  frame_latency_acquired =
++      WaitForSingleObject(frame_latency_waitable, kTimeoutMs) == WAIT_OBJECT_0;
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  REX_PERF_ADD("ui_latency_wait_us", HostMicrosecondsSince(wait_start));
++#endif
++}
++
+ Presenter::PaintResult D3D12Presenter::DriverPaintAndPresent(bool execute_ui_drawers) {
++  // Before the guest output is chosen, so the newest one is shown.
++  paint_context_.AwaitFrameLatency();
++
+   UINT64 current_paint_submission = paint_context_.paint_submission_tracker.GetCurrentSubmission();
+   UINT64 command_allocator_count = static_cast<UINT64>(paint_context_.command_allocators.size());
+   if (current_paint_submission >= command_allocator_count) {
+@@ -553,8 +585,17 @@ Presenter::PaintResult D3D12Presenter::DriverPaintAndPresent(bool execute_ui_dra
      present_flags =
          DXGI_PRESENT_RESTART | (present_sync.allow_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
    }
@@ -1961,9 +2031,51 @@ index 7be2011..64c988c 100644
 +#ifdef REXGLUE_ENABLE_PERF_COUNTERS
 +  REX_PERF_ADD("ui_present_us", HostMicrosecondsSince(present_start));
 +#endif
++  if (SUCCEEDED(present_result)) {
++    paint_context_.frame_latency_acquired = false;
++  }
    // Present may enqueue work internally even when it fails.
    paint_context_.present_submission_tracker.NextSubmission();
    switch (present_result) {
+diff --git a/src/gpu/xenos/host/d3d12/d3d12_presenter.h b/src/gpu/xenos/host/d3d12/d3d12_presenter.h
+index f695379..c96d28e 100644
+--- a/src/gpu/xenos/host/d3d12/d3d12_presenter.h
++++ b/src/gpu/xenos/host/d3d12/d3d12_presenter.h
+@@ -161,6 +161,9 @@ class D3D12Presenter final : public Presenter {
+ 
+     static constexpr u32 kSwapChainBufferCount = 3;
+ 
++    // One less than the buffers, so there is always one to draw to that is not queued or shown.
++    static constexpr UINT kMaxFrameLatency = kSwapChainBufferCount - 1;
++
+     enum RTVIndex : u8 {
+       kRTVIndexSwapChainBuffer0,
+ 
+@@ -180,6 +183,13 @@ class D3D12Presenter final : public Presenter {
+ 
+     void DestroySwapChain();
+ 
++    /**
++     * Waits until the swap chain takes another frame, so Present does not wait for it. Present
++     * holds the direct queue while it waits, which blocks the submissions of the command
++     * processor.
++     */
++    void AwaitFrameLatency();
++
+     /** Signaled before presenting. */
+     D3D12SubmissionTracker paint_submission_tracker;
+     /** Signaled after presenting. */
+@@ -205,6 +215,10 @@ class D3D12Presenter final : public Presenter {
+     u32 swap_chain_width = 0;
+     u32 swap_chain_height = 0;
+     bool swap_chain_allows_tearing = false;
++    // Null when the swap chain has none, Present waits then.
++    HANDLE frame_latency_waitable = nullptr;
++    // A wait succeeded and no frame was presented for it yet.
++    bool frame_latency_acquired = false;
+     Microsoft::WRL::ComPtr<IDXGISwapChain3> swap_chain;
+     std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kSwapChainBufferCount> swap_chain_buffers;
+   };
 diff --git a/src/gpu/xenos/host/presenter.cpp b/src/gpu/xenos/host/presenter.cpp
 index bbe01cf..f4b7d4b 100644
 --- a/src/gpu/xenos/host/presenter.cpp
@@ -8856,10 +8968,10 @@ index 65ec434..462ef01 100644
      frame_open_ = false;
      // The frame's last submission is the one that ended.
 diff --git a/src/gpu/xenos/xenos_counters.h b/src/gpu/xenos/xenos_counters.h
-index 02c1c73..9654e5a 100644
+index 02c1c73..964a5ca 100644
 --- a/src/gpu/xenos/xenos_counters.h
 +++ b/src/gpu/xenos/xenos_counters.h
-@@ -62,6 +62,13 @@ inline constexpr auto kXenosCounters = std::to_array<XenosCounter>({
+@@ -62,6 +62,14 @@ inline constexpr auto kXenosCounters = std::to_array<XenosCounter>({
      {"async_placeholder_draws_skipped"},
      {"frames_skipped_incomplete"},
      {"cp_idle_us"},
@@ -8870,6 +8982,7 @@ index 02c1c73..9654e5a 100644
 +    {"cp_submit_us"},
 +    {"cp_present_us"},
 +    {"ui_present_us"},
++    {"ui_latency_wait_us"},
      {"gpu_wait_us"},
      {"gpu_busy_us"},
      {"gpu_timed_submissions"},
