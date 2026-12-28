@@ -233,5 +233,14 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
   the same time the window thread spends 11.2 ms in `Present`. Both use the same queue.
 - **Change:** the window thread waits on the swap chain's frame latency object before it starts a picture, so `Present` has nothing left to
   wait for. V-Sync stays as it was. `ui_latency_wait_us` in `frames.csv` is that wait.
-- **Tests:** not measured in the game yet. Direct3D 12 only.
+- **Tests:** the slow state came back in the menu for 14 s (scene-021013-A). The game stayed at 120.3 FPS, 0.1 % late instead of 57 %.
+  The screen still got only 83 pictures per second, and only while another program was in front. Direct3D 12 only.
 - **Files:** `src/gpu/xenos/host/d3d12/d3d12_presenter.*`, `src/gpu/xenos/xenos_counters.h`
+
+## 20. The frame log is written by its own thread
+- **Symptom:** single frames of 0.1 to 1 s, in menus and in play, in which the thread that records the draws does nothing and no counter
+  covers the time. The game's own threads go on.
+- **Change:** that thread also wrote `frames.csv`, so a busy disk stopped it. A thread of its own writes the rows now, twice a second. A
+  crash loses the last half second. New counters: `cp_swap_us` for the whole hand-over, `cp_frame_end_us` for the end of the frame.
+- **Tests:** the unit tests of the frame log. Whether the long frames are gone is not measured yet, the disk is a guess so far.
+- **Files:** `src/base/perf/counter.cpp`, `src/gpu/xenos/command_processor.cpp`, `xenos_counters.h`

@@ -130,6 +130,122 @@ index 6a34d27..2e5acdf 100644
  };
  
  }  // namespace rex::hid
+diff --git a/src/base/perf/counter.cpp b/src/base/perf/counter.cpp
+index 3d8f0aa..6b650ec 100644
+--- a/src/base/perf/counter.cpp
++++ b/src/base/perf/counter.cpp
+@@ -12,17 +12,20 @@
+ #include <array>
+ #include <atomic>
+ #include <chrono>
++#include <condition_variable>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include <filesystem>
+ #include <format>
+ #include <fstream>
++#include <functional>
+ #include <iterator>
+ #include <map>
+ #include <mutex>
+ #include <string>
+ #include <system_error>
++#include <thread>
+ #include <utility>
+ #include <vector>
+ 
+@@ -78,6 +81,9 @@ using InfoRows = std::vector<std::pair<std::string, std::string>>;
+ 
+ struct CSVLog {
+   std::ofstream file;
++  // Writes the rows. A busy disk can hold a write up for hundreds of milliseconds, which would be
++  // a long frame of the thread that is measured.
++  std::thread writer;
+   u64 frames = 0;
+   size_t columns = 0;
+   bool header_written = false;
+@@ -97,6 +103,43 @@ CSVLog& CSV() {
+ constinit std::mutex g_csv_mutex;
+ constinit std::atomic<bool> g_csv_open{false};
+ 
++// The rows for the writer thread. Never held while writing to the file.
++std::mutex g_csv_rows_mutex;
++std::condition_variable g_csv_rows_condition;
++std::string g_csv_rows;
++bool g_csv_rows_end = false;
++
++void CSVWriterMain(std::ofstream& file) {
++  constexpr std::chrono::milliseconds kWriteInterval{500};
++  std::string rows;
++  bool end = false;
++  while (!end) {
++    {
++      std::unique_lock lock(g_csv_rows_mutex);
++      g_csv_rows_condition.wait_for(lock, kWriteInterval, [] { return g_csv_rows_end; });
++      end = g_csv_rows_end;
++      rows.swap(g_csv_rows);
++    }
++    if (!rows.empty()) {
++      file.write(rows.data(), static_cast<std::streamsize>(rows.size()));
++      file.flush();
++      rows.clear();
++    }
++  }
++}
++
++void StopCSVWriter(CSVLog& csv) {
++  if (!csv.writer.joinable()) {
++    return;
++  }
++  {
++    std::lock_guard lock(g_csv_rows_mutex);
++    g_csv_rows_end = true;
++  }
++  g_csv_rows_condition.notify_all();
++  csv.writer.join();
++}
++
+ constinit std::mutex g_run_info_mutex;
+ 
+ InfoRows& RunInfoRows() {
+@@ -160,6 +203,7 @@ void WriteRunInfo(CSVLog& csv) {
+ 
+ void CloseCSVLocked(CSVLog& csv) {
+   g_csv_open.store(false, std::memory_order_release);
++  StopCSVWriter(csv);
+   if (csv.file.is_open()) {
+     csv.file.flush();
+     csv.file.close();
+@@ -289,6 +333,12 @@ void SetCSVLogPath(const std::filesystem::path& path) {
+     REXLOG_WARN("perf: failed to open CSV log at {}", rex::string::PathToUTF8(path));
+     return;
+   }
++  {
++    std::lock_guard rows_lock(g_csv_rows_mutex);
++    g_csv_rows.clear();
++    g_csv_rows_end = false;
++  }
++  csv.writer = std::thread(CSVWriterMain, std::ref(csv.file));
+   g_csv_open.store(true, std::memory_order_release);
+ }
+ 
+@@ -328,11 +378,11 @@ void WriteCSVFrame() {
+     std::format_to(std::back_inserter(row), ",{}", g_snapshot[i].load(std::memory_order_relaxed));
+   }
+   row += '\n';
+-  csv.file.write(row.data(), static_cast<std::streamsize>(row.size()));
+-
+-  if (++csv.frames % 60 == 0) {
+-    csv.file.flush();
++  {
++    std::lock_guard rows_lock(g_csv_rows_mutex);
++    g_csv_rows += row;
+   }
++  ++csv.frames;
+   if (first_frame) {
+     WriteRunInfo(csv);
+   }
 diff --git a/src/codegen/phase_discover.cpp b/src/codegen/phase_discover.cpp
 index 8a293c4..0848d9f 100644
 --- a/src/codegen/phase_discover.cpp
@@ -212,7 +328,7 @@ index e0c17a4..52d3287 100644
    std::unique_ptr<State> state_;
  };
 diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
-index f37f346..a73658b 100644
+index f37f346..705a7a7 100644
 --- a/src/gpu/xenos/command_processor.cpp
 +++ b/src/gpu/xenos/command_processor.cpp
 @@ -42,6 +42,18 @@
@@ -269,7 +385,7 @@ index f37f346..a73658b 100644
        }
      }
    }
-@@ -1015,13 +1038,32 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader,
+@@ -1015,16 +1038,42 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader,
    {
      static u64 last_frame_tick = 0;
      u64 now = rex::Clock::GetHostTickCount();
@@ -300,9 +416,29 @@ index f37f346..a73658b 100644
 +    }
 +#endif
    }
++#endif
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  const u64 frame_end_start = rex::Clock::GetHostTickCount();
  #endif
    rex::platform::Profiler::EndFrame();
-@@ -1069,15 +1111,20 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  REX_PERF_ADD("cp_frame_end_us", HostMicrosecondsSince(frame_end_start));
++  const u64 swap_start = rex::Clock::GetHostTickCount();
++#endif
+ 
+   u32 magic = reader->ReadAndSwap<memory::FourCCT>();
+   REX_ASSERT(magic == kSwapSignature);
+@@ -1038,6 +1087,9 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader,
+   if (graphics_system_) {
+     graphics_system_->NotifySwap();
+   }
++#ifdef REXGLUE_ENABLE_PERF_COUNTERS
++  REX_PERF_ADD("cp_swap_us", HostMicrosecondsSince(swap_start));
++#endif
+ 
+   ++counter_;
+   return true;
+@@ -1069,15 +1121,20 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
  
    bool matched = false;
    u32 attempts = 0;
@@ -328,7 +464,7 @@ index f37f346..a73658b 100644
      }
      ++attempts;
    };
-@@ -1126,6 +1173,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -1126,6 +1183,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
      if (!matched) {
        // The guest may wait for ring space before it writes what this packet waits on. A wait in an
        // indirect buffer publishes only up to the primary packet that started the buffer.
@@ -340,7 +476,7 @@ index f37f346..a73658b 100644
        if (attempts == 0 && primary_reader_ != nullptr) {
          PublishReadPointer(reader == primary_reader_
                                 ? static_cast<u32>(reader->GetReadOffset() / sizeof(u32))
-@@ -1142,6 +1194,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -1142,6 +1204,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
        }
      }
    } while (!matched);
@@ -8968,10 +9104,10 @@ index 65ec434..462ef01 100644
      frame_open_ = false;
      // The frame's last submission is the one that ended.
 diff --git a/src/gpu/xenos/xenos_counters.h b/src/gpu/xenos/xenos_counters.h
-index 02c1c73..964a5ca 100644
+index 02c1c73..bff807f 100644
 --- a/src/gpu/xenos/xenos_counters.h
 +++ b/src/gpu/xenos/xenos_counters.h
-@@ -62,6 +62,14 @@ inline constexpr auto kXenosCounters = std::to_array<XenosCounter>({
+@@ -62,6 +62,16 @@ inline constexpr auto kXenosCounters = std::to_array<XenosCounter>({
      {"async_placeholder_draws_skipped"},
      {"frames_skipped_incomplete"},
      {"cp_idle_us"},
@@ -8981,6 +9117,8 @@ index 02c1c73..964a5ca 100644
 +    {"cp_record_us"},
 +    {"cp_submit_us"},
 +    {"cp_present_us"},
++    {"cp_swap_us"},
++    {"cp_frame_end_us"},
 +    {"ui_present_us"},
 +    {"ui_latency_wait_us"},
      {"gpu_wait_us"},
