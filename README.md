@@ -249,6 +249,16 @@ No. You need your own copy.
 **The field is missing, or players are black.**
 Close the game completely and start it again from the launcher. If it comes back, report it.
 
+**A letter in a player's name is wrong, or a player wears the other team's jersey.**
+Close the game, open `user\settings.toml` with Notepad, and add these two lines at the end:
+
+```
+[gpu.d3d12]
+bindless = false
+```
+
+If matches turn purple after that, your graphics card does not work with it. Take the lines out again.
+
 **The game froze.**
 Wait 30 seconds before you close it, so it can write a report that helps us find the cause. Then report it.
 
