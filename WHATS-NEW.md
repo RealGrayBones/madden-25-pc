@@ -1,3 +1,21 @@
+# Version 0.3.0-beta.4
+
+This version fixes matches that turned purple on some graphics cards. Everything else is the same as in beta 3.
+
+**If you see a bug, set the frame rate to 60 first.** Anything above 60 is experimental. If the bug is still there at 60, please report it.
+
+## Fixed
+
+- Matches no longer turn purple and speckled on some graphics cards.
+
+## Known problems
+
+- A letter in a player's name can sometimes be wrong, or a player can wear the other team's jersey. The README has a setting to try.
+- There can be short hitches when a scene changes.
+- The Mods page takes texture and roster packs. Other kinds of mods do not work yet.
+- PlayStation controllers have not been tested with a real one yet, in the launcher or in the game.
+- Nobody has reported a test on an AMD or Intel graphics card yet.
+
 # Version 0.3.0-beta.3
 
 This version makes 120 FPS much steadier, adds roster packs, and fixes places where you could get stuck in the launcher.
@@ -25,7 +43,6 @@ This version makes 120 FPS much steadier, adds roster packs, and fixes places wh
 - Freezes of up to a second when the game is on a slow hard disk.
 - The game no longer slows down when Windows is slow to show its pictures.
 - Stretches at 59 FPS with 120 selected.
-- Wrong letters in player names and the other team's jersey on a player should be gone. Tell us if you still see one.
 - The launcher says so when it could not update itself, instead of failing silently.
 
 ## Known problems
