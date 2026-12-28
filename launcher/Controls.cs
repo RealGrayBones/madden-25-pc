@@ -421,6 +421,9 @@ namespace Madden25
     class StatusCard : Control
     {
         string head = "";
+        double part = -1;
+        // A bar at the bottom, from 0 to 1. None below 0.
+        public double Part { get { return part; } set { if (part == value) return; part = value; Invalidate(); } }
         public StatusCard() { SetStyle(Theme.Painted, true); SetStyle(ControlStyles.Selectable, false); }
         public string Head { get { return head; } set { head = value; Invalidate(); } }
         protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
@@ -445,6 +448,10 @@ namespace Madden25
             Lettering.Draw(g, head.ToUpperInvariant(), 14.5f * s, Theme.Accent, new RectangleF(left, inner.Y + 18 * s, width, 25 * s), StringAlignment.Near);
             using (Font font = Theme.Font(16, FontStyle.Regular))
                 Theme.Write(g, Text, font, Theme.Text, new RectangleF(left, inner.Y + 50 * s, width, inner.Height - 62 * s), StringAlignment.Near, StringAlignment.Near);
+            if (part < 0) return;
+            Rectangle bar = new Rectangle((int)left, inner.Bottom - Theme.Px(30), (int)width, Theme.Px(12));
+            Theme.Fill(g, bar, Theme.Bar);
+            Theme.Fill(g, new Rectangle(bar.X, bar.Y, (int)(bar.Width * part), bar.Height), Theme.Accent);
         }
     }
 
@@ -536,13 +543,17 @@ namespace Madden25
     // Moves while something is built or downloaded.
     class ProgressLine : Control
     {
+        double part = -1;
+        // From 0 to 1, or -1 when nobody can say how far it is.
+        public double Part { get { return part; } set { if (part == value) return; part = value; Invalidate(); } }
         public ProgressLine() { SetStyle(Theme.Painted, true); }
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme.Behind(this, e.Graphics);
-            int part = Width / 4;
-            int x = (int)((Environment.TickCount & int.MaxValue) / 1800.0 % 1 * (Width + part)) - part;
-            Theme.Fill(e.Graphics, new Rectangle(x, 0, part, Height), Theme.Accent);
+            if (part >= 0) { Theme.Fill(e.Graphics, new Rectangle(0, 0, (int)(Width * part), Height), Theme.Accent); return; }
+            int wide = Width / 4;
+            int x = (int)((Environment.TickCount & int.MaxValue) / 1800.0 % 1 * (Width + wide)) - wide;
+            Theme.Fill(e.Graphics, new Rectangle(x, 0, wide, Height), Theme.Accent);
         }
     }
 

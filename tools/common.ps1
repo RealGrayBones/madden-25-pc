@@ -85,6 +85,38 @@ function Get-SourceHash {
   return ($hashes -join '-')
 }
 
+# Decoding the game takes most of a small build, and its result only depends on the game, on the manifest and on
+# the parts of the engine that decode. Patches in these folders cannot change it. Any other folder counts.
+$NotDecoding = 'src/gpu/', 'include/rex/gpu/', 'src/hid/', 'include/rex/hid/', 'src/ui/', 'include/rex/ui/',
+  'src/apu/', 'include/rex/apu/', 'src/xenos/texture_layout.cpp', 'tests/'
+$DecodedFrom = Join-Path $Root 'out\decoded-from.txt'
+function Get-TextHash([string]$Text) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '') } finally { $sha.Dispose() }
+}
+function Get-DecodeHash([string]$ManifestText) {
+  $parts = [regex]::Split([IO.File]::ReadAllText($Patch), '(?m)^(?=diff --git )')
+  $kept = foreach ($part in $parts) {
+    $file = if ($part -match '^diff --git a/(\S+) b/') { $Matches[1] } else { '' }
+    if (-not ($NotDecoding | Where-Object { $file.StartsWith($_, [StringComparison]::Ordinal) })) { $part }
+  }
+  $iso = Get-Item -LiteralPath (Get-IsoPath)
+  return Get-TextHash (@($SdkCommit, $ManifestText, $iso.Length, $iso.LastWriteTimeUtc.Ticks) + @($kept) -join "`n")
+}
+# Whether the decoded game is complete and was made from exactly what is here now.
+function Test-Decoded([string]$Hash) {
+  $folder = Join-Path $Root 'generated\default'
+  $stamp = Join-Path $folder 'codegen.stamp'
+  foreach ($file in $DecodedFrom, $stamp, (Join-Path $folder 'codegen.build.stamp'), (Join-Path $folder 'sources.cmake')) {
+    if (-not [IO.File]::Exists($file)) { return $false }
+  }
+  if ((Get-Content -LiteralPath $DecodedFrom -TotalCount 1) -ne $Hash) { return $false }
+  try { $files = @(([IO.File]::ReadAllText($stamp) | ConvertFrom-Json).outputs) } catch { return $false }
+  if ($files.Count -eq 0) { return $false }
+  foreach ($file in $files) { if (-not [IO.File]::Exists((Join-Path $folder $file))) { return $false } }
+  return $true
+}
+
 # The build tools come from Visual Studio and LLVM when they are installed. Otherwise from
 # .\toolchain\build, where tools\get-tools.py puts them without installing anything.
 $PortableTools = Join-Path $Root 'toolchain\build'
@@ -157,6 +189,13 @@ function Test-ConfiguredElsewhere([string]$Folder) {
   if (-not (Test-Path -LiteralPath $cache)) { return $false }
   $line = Select-String -LiteralPath $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$' | Select-Object -First 1
   return $line -and $line.Matches[0].Groups[1].Value.Trim() -ne $Folder.Replace('\', '/').TrimEnd('/')
+}
+
+# For the launcher: what happens now, and on the second line the part of the work and how much of it is done.
+# The launcher counts the files of the build itself, in game-build.log.
+function Show-Phase([string]$Phase, [string]$Text, [double]$Part = 0) {
+  $line = '{0} {1}' -f $Phase, $Part.ToString([cultureinfo]::InvariantCulture)
+  try { Set-Content -LiteralPath (Join-Path $Reports 'update-progress.txt') -Value $Text, $line } catch { }  # The launcher can be reading it.
 }
 
 function Invoke-Logged([string]$Name, [string]$Command) {

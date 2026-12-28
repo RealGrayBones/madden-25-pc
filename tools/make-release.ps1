@@ -46,10 +46,10 @@ foreach ($name in $names) {
 
 # Only what is named here, so nothing from the game can get in.
 $own = @{}
-foreach ($name in 'CMakeLists.txt', 'CMakePresets.json', 'LICENSE', 'README.md', 'Setup.cmd', 'WHATS-NEW.md',
+foreach ($name in 'CMakeLists.txt', 'CMakePresets.json', 'LICENSE', 'MODDING.md', 'README.md', 'Setup.cmd', 'WHATS-NEW.md',
          'madden25_manifest.in', 'recomplauncher.json', 'version.txt') { $own[$name] = Join-Path $Root $name }
 # Files of old versions that can still be in this folder.
-$old = 'tools/launcher.ico', 'tools/launcher.ps1', 'tools/install-tools.ps1',
+$old = 'src/letter_log.h', 'tools/launcher.ico', 'tools/launcher.ps1', 'tools/install-tools.ps1',
   'launcher/tile-settings.jpg', 'launcher/tile-files.jpg', 'launcher/tile-iso.jpg', 'launcher/tile-discord.jpg', 'launcher/tile-updates.jpg', 'launcher/tile-news.jpg'
 foreach ($folder in 'launcher', 'patches', 'src', 'tools') {
   foreach ($file in Get-ChildItem -LiteralPath (Join-Path $Root $folder) -File) {

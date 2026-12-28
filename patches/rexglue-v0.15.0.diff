@@ -90,6 +90,46 @@ index 47adebb..5969487 100644
  };
  
  }  // namespace rex::gpu
+diff --git a/include/rex/hid/input_system.h b/include/rex/hid/input_system.h
+index 6a34d27..2e5acdf 100644
+--- a/include/rex/hid/input_system.h
++++ b/include/rex/hid/input_system.h
+@@ -41,6 +41,8 @@ class REX_HID_API InputSettings final : public SettingOwner {
+               "Pads deliver input while the window does not have focus");
+   REX_SETTING(f64, left_stick_deadzone, 0.0, "Left stick deadzone", Range{0.0, 0.99});
+   REX_SETTING(f64, right_stick_deadzone, 0.0, "Right stick deadzone", Range{0.0, 0.99});
++  REX_SETTING(std::string, pad_buttons, "",
++              "Pad buttons that take the place of others, such as PadA=PadB,PadB=PadA");
+   REX_SETTING(bool, mnk_mode, false, "Keyboard and mouse act as a pad");
+   REX_SETTING(bool, mnk_mouse, false, "The mouse moves the right stick");
+   REX_SETTING(f64, mnk_sensitivity, 1.0, "Mouse to stick sensitivity", Range{0.01, 100.0});
+@@ -54,7 +56,7 @@ class REX_HID_API InputSettings final : public SettingOwner {
+  * reads neutral. Without focus the pads read neutral unless background_input is on.
+  * AcquireUIBlock makes every user neutral. Any thread.
+  */
+-REX_DECLARE_INTERFACE(IInputSystem, 9)
++REX_DECLARE_INTERFACE(IInputSystem, 10)
+   static constexpr u32 kMaxUsers = 4;
+ 
+   /** The user value for GetKeystroke that takes a keystroke from any user. */
+@@ -267,6 +269,17 @@ REX_DECLARE_INTERFACE(IInputSystem, 9)
+    * @return The text ParseInputSource reads back, or empty when the source names nothing.
+    */
+   [[nodiscard]] virtual std::string InputSourceToString(const InputSource& source) const = 0;
++
++  /**
++   * Returns the buttons and triggers of a user's pads that were down at the last read of the user,
++   * for a menu that asks for one. They are the ones on the pad, before pad_buttons, and a UI block
++   * does not hide them. The keyboard and a pad without focus do not count. Takes no lock, so the UI
++   * thread can call it while another thread that reads the pad waits for the UI thread.
++   *
++   * @param user Slot 0 to 3.
++   * @return One bit per PadInput, from kDpadUp to kRightShoulder.
++   */
++  [[nodiscard]] virtual u32 GetHeldPadInputs(u32 user) const = 0;
+ };
+ 
+ }  // namespace rex::hid
 diff --git a/src/codegen/phase_discover.cpp b/src/codegen/phase_discover.cpp
 index 8a293c4..0848d9f 100644
 --- a/src/codegen/phase_discover.cpp
@@ -198,7 +238,7 @@ index a255c1e..1011c80 100644
  
  struct SwapState {
 diff --git a/src/gpu/xenos/d3d12/command_processor.cpp b/src/gpu/xenos/d3d12/command_processor.cpp
-index 73cab1f..0138c61 100644
+index 73cab1f..9dee106 100644
 --- a/src/gpu/xenos/d3d12/command_processor.cpp
 +++ b/src/gpu/xenos/d3d12/command_processor.cpp
 @@ -21,6 +21,7 @@
@@ -294,21 +334,34 @@ index 73cab1f..0138c61 100644
  bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType primitive_type,
                                        [[maybe_unused]] u32 index_count,
                                        [[maybe_unused]] IndexBuffer* index_buffer_info,
-@@ -2167,6 +2191,13 @@ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType prim
+@@ -2167,6 +2191,14 @@ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType prim
      return IssueCopy();
    }
  
 +  if (submission_open_ && DrawsSmallerLevel()) {
 +    // In one submission, such a draw or its resolve sometimes gives a wrong level when the GPU is
 +    // busy (measured on an RTX 5070 Ti, driver 32.0.16.2147). The cause is not known. Barriers for
-+    // all resources and setting all state again do not help. A new submission does, without waiting.
++    // all resources and setting all state again do not help. A new submission does, without
++    // waiting.
 +    EndSubmission(false);
 +  }
 +
    bool surface_pitch_is_zero = regs.Get<xenos::reg::RB_SURFACE_INFO>().surface_pitch == 0;
  
    auto vertex_shader = static_cast<D3D12Shader*>(GetActiveVertexShader());
-@@ -2296,8 +2327,8 @@ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType prim
+@@ -2278,7 +2310,10 @@ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType prim
+           bound_depth_and_color_render_target_formats, &pipeline_handle, &root_signature)) {
+     return false;
+   }
+-  if (pipeline_cache_->GetD3D12PipelineByHandle(pipeline_handle) == nullptr) {
++  // Without async compilation the end of the submission waits for the pipeline. The deferred
++  // command list leaves out the draw when the creation failed.
++  if (GetXenosSettings().async_shader_compilation.Get() &&
++      pipeline_cache_->GetD3D12PipelineByHandle(pipeline_handle) == nullptr) {
+     return true;
+   }
+ 
+@@ -2296,8 +2331,8 @@ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType prim
      ff_depth_bias_update_needed_ = true;
    }
  
@@ -319,7 +372,7 @@ index 73cab1f..0138c61 100644
  
    bool convert_z_to_float24 =
        host_render_targets_used && render_target_cache_->IsDepthFloat24ConvertedInPixelShader();
-@@ -2313,10 +2344,13 @@ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType prim
+@@ -2313,10 +2348,13 @@ bool D3D12CommandProcessor::IssueDraw([[maybe_unused]] xenos::PrimitiveType prim
  
    draw_state::Scissor scissor;
    draw_state::GetScissor(regs, scissor);
@@ -337,7 +390,7 @@ index 73cab1f..0138c61 100644
  
    UpdateFixedFunctionState(viewport_info, scissor, primitive_polygonal, normalized_depth_control,
                             normalized_color_mask, bound_depth_and_color_render_target_bits);
-@@ -2726,11 +2760,96 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
+@@ -2726,11 +2764,95 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
  
    bool is_scaled = texture_cache_->IsDrawResolutionScaled();
    u64 resolve_key = BuildReadbackResolveKey(written_address, written_length);
@@ -365,8 +418,8 @@ index 73cab1f..0138c61 100644
 +  u32 copy_length = written_length;
 +  u64 scaled_address = 0;
 +  if (is_scaled) {
-+    const xenos::FormatInfo* format_info = xenos::FormatInfo::Get(static_cast<u32>(
-+        register_file_->Get<xenos::reg::RB_COPY_DEST_INFO>().copy_dest_format));
++    const xenos::FormatInfo* format_info = xenos::FormatInfo::Get(
++        static_cast<u32>(register_file_->Get<xenos::reg::RB_COPY_DEST_INFO>().copy_dest_format));
 +    const u32 bits_per_pixel = format_info->bits_per_pixel;
 +    const DrawScaleArea scale_area =
 +        texture_cache_->GetDrawScaleX() * texture_cache_->GetDrawScaleY();
@@ -399,8 +452,7 @@ index 73cab1f..0138c61 100644
 +    region.height = resolve_info.height_div_8 << xenos::kResolveAlignmentPixelsLog2;
 +    region.pitch = coordinates.pitch_aligned_div_32 << xenos::kTextureTileWidthHeightLog2;
 +    region.is_3d = static_cast<bool>(resolve_info.copy_dest_info.copy_dest_array);
-+    region.texture_height = coordinates.height_aligned_div_32
-+                            << xenos::kTextureTileWidthHeightLog2;
++    region.texture_height = coordinates.height_aligned_div_32 << xenos::kTextureTileWidthHeightLog2;
 +    region.layer = resolve_info.copy_dest_info.copy_dest_layer;
 +  }
 +
@@ -435,7 +487,7 @@ index 73cab1f..0138c61 100644
  
    if (size > rb.sizes[write_index]) {
      const gpu::d3d12::D3D12Provider& provider = GetD3D12Provider();
-@@ -2764,126 +2883,17 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
+@@ -2764,126 +2886,17 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
    }
  
    if (is_scaled) {
@@ -568,7 +620,7 @@ index 73cab1f..0138c61 100644
      texture_cache_->TransitionCurrentScaledResolveRange(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
      SubmitBarriers();
    } else {
-@@ -2906,7 +2916,7 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
+@@ -2906,7 +2919,7 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
    }
  
    bool is_cache_miss = false;
@@ -577,7 +629,7 @@ index 73cab1f..0138c61 100644
                             !rb.mapped_data[read_index])) {
      is_cache_miss = true;
      read_index = write_index;
-@@ -2916,12 +2926,9 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
+@@ -2916,12 +2929,9 @@ bool D3D12CommandProcessor::IssueCopyReadbackResolvePath() {
    }
  
    bool should_copy = (readback_mode == ReadbackResolveMode::kSome) ? is_cache_miss : true;
@@ -592,7 +644,7 @@ index 73cab1f..0138c61 100644
    }
  
    rb.current_index = 1 - rb.current_index;
-@@ -3430,8 +3437,8 @@ void D3D12CommandProcessor::UpdateFixedFunctionState(
+@@ -3430,8 +3440,8 @@ void D3D12CommandProcessor::UpdateFixedFunctionState(
        // The values the pipeline cache bakes without the dynamic depth bias.
        const f32 depth_bias_slope_scaled =
            depth_bias.slope_scaled *
@@ -603,7 +655,7 @@ index 73cab1f..0138c61 100644
        ff_depth_bias_update_needed_ |=
            std::bit_cast<u32>(ff_depth_bias_) != std::bit_cast<u32>(depth_bias_constant) ||
            std::bit_cast<u32>(ff_depth_bias_slope_scaled_) !=
-@@ -3471,8 +3478,8 @@ void D3D12CommandProcessor::UpdateSystemConstantValues(
+@@ -3471,8 +3481,8 @@ void D3D12CommandProcessor::UpdateSystemConstantValues(
  
    bool edram_rov_used =
        render_target_cache_->GetPath() == RenderTargetCache::Path::kPixelShaderInterlock;
@@ -614,7 +666,7 @@ index 73cab1f..0138c61 100644
  
    // Fully overlapping render targets are not excluded, dynamic control flow may pick one of them.
    xenos::reg::RB_COLOR_INFO color_infos[4];
-@@ -4796,13 +4803,12 @@ u64 D3D12CommandProcessor::NormalizeOcclusionSamples(u64 samples) const {
+@@ -4796,13 +4806,12 @@ u64 D3D12CommandProcessor::NormalizeOcclusionSamples(u64 samples) const {
    if (samples == 0 || !texture_cache_) {
      return samples;
    }
@@ -658,7 +710,7 @@ index ee5c81c..eeba290 100644
  
    Microsoft::WRL::ComPtr<ID3D12QueryHeap> occlusion_query_heap_;
 diff --git a/src/gpu/xenos/d3d12/pipeline_cache.cpp b/src/gpu/xenos/d3d12/pipeline_cache.cpp
-index 594bbce..576f668 100644
+index 594bbce..6d3a4ea 100644
 --- a/src/gpu/xenos/d3d12/pipeline_cache.cpp
 +++ b/src/gpu/xenos/d3d12/pipeline_cache.cpp
 @@ -101,8 +101,8 @@ PipelineCache::PipelineCache(D3D12CommandProcessor& command_processor,
@@ -684,7 +736,67 @@ index 594bbce..576f668 100644
        IDxbcConverter* dxbc_converter = nullptr;
        IDxcUtils* dxc_utils = nullptr;
        IDxcCompiler* dxc_compiler = nullptr;
-@@ -2604,8 +2603,8 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
+@@ -713,6 +712,7 @@ void PipelineCache::EndSubmission() {
+   }
+   if (!creation_threads_.empty() &&
+       !command_processor_.GetXenosSettings().async_shader_compilation.Get()) {
++    const u64 wait_start = rex::Clock::GetHostTickCount();
+     [[maybe_unused]] size_t created_count = CreateQueuedPipelinesOnProcessorThread();
+     REX_PERF_ADD("pipelines_created_on_gpu_thread", static_cast<i64>(created_count));
+     bool await_creation_completion_event;
+@@ -729,6 +729,15 @@ void PipelineCache::EndSubmission() {
+       creation_request_cond_.notify_one();
+       rex::platform::Wait(creation_completion_event_.get(), false);
+     }
++    if (const u32 count = creation_count_.exchange(0, std::memory_order_relaxed)) {
++      const auto to_ms = [](u64 ticks) {
++        return ticks * 1000 / rex::Clock::GetHostTickFrequency();
++      };
++      const u64 work = creation_ticks_.exchange(0, std::memory_order_relaxed);
++      REXGPU_INFO("Created {} pipelines: {} ms of work, waited {} ms, translated shaders for {} ms",
++                  count, to_ms(work), to_ms(rex::Clock::GetHostTickCount() - wait_start),
++                  to_ms(std::exchange(translation_ticks_, 0)));
++    }
+   }
+ }
+ 
+@@ -892,6 +901,10 @@ bool PipelineCache::ConfigurePipeline(
+     vertex_shader->GetShader().AnalyzeUcode(
+         ucode_disasm_buffer_, command_processor_.GetXenosSettings().dump_shaders.Get());
+   }
++  const u64 translation_start = !use_async && (!vertex_shader->IsTranslated() ||
++                                               (pixel_shader && !pixel_shader->IsTranslated()))
++                                    ? rex::Clock::GetHostTickCount()
++                                    : 0;
+   if (!vertex_shader->IsTranslated() && !use_async) {
+     std::lock_guard<std::mutex> lock(translation_request_lock_);
+     if (!vertex_shader->IsTranslated()) {
+@@ -942,6 +955,9 @@ bool PipelineCache::ConfigurePipeline(
+       return false;
+     }
+   }
++  if (translation_start) {
++    translation_ticks_ += rex::Clock::GetHostTickCount() - translation_start;
++  }
+ 
+   PipelineRuntimeDescription runtime_description;
+   if (!GetCurrentStateDescription(
+@@ -994,6 +1010,14 @@ bool PipelineCache::ConfigurePipeline(
+       creation_queue_.push(new_pipeline);
+     }
+     creation_request_cond_.notify_one();
++  } else if (!creation_threads_.empty()) {
++    // EndSubmission waits, so the creation threads can work on many at once and no draw is left
++    // out.
++    {
++      std::lock_guard<std::mutex> lock(creation_request_lock_);
++      creation_queue_.push(new_pipeline);
++    }
++    creation_request_cond_.notify_one();
+   } else {
+     ID3D12PipelineState* state = CreateD3D12Pipeline(runtime_description);
+     if (state) {
+@@ -2604,8 +2628,8 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
    // Non square resolution scaling takes the larger scale, as too much bias beats Z fighting.
    state_desc.RasterizerState.SlopeScaledDepthBias =
        description.depth_bias_slope_scaled *
@@ -695,6 +807,64 @@ index 594bbce..576f668 100644
    state_desc.RasterizerState.DepthClipEnable = description.depth_clip ? TRUE : FALSE;
    if (!edram_rov_used && command_processor_.GetD3D12Provider().IsDynamicDepthBiasSupported()) {
      state_desc.Flags |= D3D12_PIPELINE_STATE_FLAG_DYNAMIC_DEPTH_BIAS;
+@@ -2914,6 +2938,15 @@ bool PipelineCache::PrepareRuntimeDescriptionForQueuedCreation(
+   return true;
+ }
+ 
++ID3D12PipelineState* PipelineCache::CreateTimedD3D12Pipeline(
++    const PipelineRuntimeDescription& runtime_description) {
++  const u64 start = rex::Clock::GetHostTickCount();
++  ID3D12PipelineState* state = CreateD3D12Pipeline(runtime_description);
++  creation_ticks_.fetch_add(rex::Clock::GetHostTickCount() - start, std::memory_order_relaxed);
++  creation_count_.fetch_add(1, std::memory_order_relaxed);
++  return state;
++}
++
+ void PipelineCache::CreationThread(size_t thread_index) {
+   while (true) {
+     Pipeline* pipeline_to_create = nullptr;
+@@ -2941,7 +2974,7 @@ void PipelineCache::CreationThread(size_t thread_index) {
+     if (!PrepareRuntimeDescriptionForQueuedCreation(pipeline_to_create, runtime_description)) {
+       pipeline_to_create->state.store(nullptr, std::memory_order_release);
+     } else {
+-      pipeline_to_create->state.store(CreateD3D12Pipeline(runtime_description),
++      pipeline_to_create->state.store(CreateTimedD3D12Pipeline(runtime_description),
+                                       std::memory_order_release);
+     }
+ 
+@@ -2970,7 +3003,7 @@ size_t PipelineCache::CreateQueuedPipelinesOnProcessorThread() {
+       pipeline_to_create->state.store(nullptr, std::memory_order_release);
+       continue;
+     }
+-    ID3D12PipelineState* state = CreateD3D12Pipeline(runtime_description);
++    ID3D12PipelineState* state = CreateTimedD3D12Pipeline(runtime_description);
+     if (state) {
+       ++created_count;
+     }
+diff --git a/src/gpu/xenos/d3d12/pipeline_cache.h b/src/gpu/xenos/d3d12/pipeline_cache.h
+index 59aacc7..5585905 100644
+--- a/src/gpu/xenos/d3d12/pipeline_cache.h
++++ b/src/gpu/xenos/d3d12/pipeline_cache.h
+@@ -331,6 +331,8 @@ class PipelineCache {
+ 
+   /** Creates the pipeline state object, or returns null on failure. */
+   ID3D12PipelineState* CreateD3D12Pipeline(const PipelineRuntimeDescription& runtime_description);
++  ID3D12PipelineState* CreateTimedD3D12Pipeline(
++      const PipelineRuntimeDescription& runtime_description);
+   bool PrepareRuntimeDescriptionForQueuedCreation(Pipeline* pipeline,
+                                                   PipelineRuntimeDescription& runtime_description);
+ 
+@@ -426,6 +428,10 @@ class PipelineCache {
+    * creation_request_lock_, notify_all creation_request_cond_ when set.
+    */
+   size_t creation_threads_shutdown_from_ = SIZE_MAX;
++  /** Since the last submission, for the log. */
++  std::atomic<u64> creation_ticks_{0};
++  std::atomic<u32> creation_count_{0};
++  u64 translation_ticks_ = 0; /**< Only the command processor thread uses it. */
+   std::vector<std::unique_ptr<rex::platform::Thread>> creation_threads_;
+ };
+ 
 diff --git a/src/gpu/xenos/d3d12/render_target_cache.cpp b/src/gpu/xenos/d3d12/render_target_cache.cpp
 index 2deb8af..3181af6 100644
 --- a/src/gpu/xenos/d3d12/render_target_cache.cpp
@@ -1528,6 +1698,59 @@ index 8a367f4..95b7102 100644
                                        bool fixed_rg16_truncated_to_minus_1_to_1,
                                        bool fixed_rgba16_truncated_to_minus_1_to_1,
                                        ResolveRequest& info_out);
+diff --git a/src/gpu/xenos/format/dxbc.h b/src/gpu/xenos/format/dxbc.h
+index 47eaedd..708041e 100644
+--- a/src/gpu/xenos/format/dxbc.h
++++ b/src/gpu/xenos/format/dxbc.h
+@@ -908,6 +908,8 @@ struct Src : OperandAddress {
+   u32 swizzle;
+   bool absolute = false;
+   bool negate = false;
++  /** The resource or sampler index may differ between invocations that run together. */
++  bool non_uniform = false;
+   /** Only valid for OperandType::kImmediate32. */
+   u32 immediate[4];
+ 
+@@ -1003,6 +1005,11 @@ struct Src : OperandAddress {
+   }
+   [[nodiscard]] Src Abs() const { return WithModifiers(true, false); }
+   [[nodiscard]] Src operator-() const { return WithModifiers(absolute, !negate); }
++  [[nodiscard]] Src NonUniform() const {
++    Src new_src(*this);
++    new_src.non_uniform = true;
++    return new_src;
++  }
+   [[nodiscard]] Src Swizzle(u32 new_swizzle) const {
+     Src new_src(*this);
+     new_src.swizzle = new_swizzle;
+@@ -1033,7 +1040,7 @@ struct Src : OperandAddress {
+     if (type == OperandType::kImmediate32) {
+       return is_vector ? 5 : 2;
+     }
+-    return ((absolute || negate) ? 2 : 1) + OperandAddress::GetAddressLength();
++    return ((absolute || negate || non_uniform) ? 2 : 1) + OperandAddress::GetAddressLength();
+   }
+   static constexpr u32 GetModifiedImmediate(u32 value, bool is_integer, bool absolute,
+                                             bool negate) {
+@@ -1124,13 +1131,15 @@ struct Src : OperandAddress {
+       } else if (negate) {
+         modifier = OperandModifier::kNegate;
+       }
+-      if (modifier != OperandModifier::kNone) {
++      const bool extended = modifier != OperandModifier::kNone || non_uniform;
++      if (extended) {
+         operand_token |= static_cast<u32>(1) << 31;
+       }
+       code.push_back(operand_token);
+-      if (modifier != OperandModifier::kNone) {
++      if (extended) {
+         code.push_back(std::to_underlying(ExtendedOperandType::kModifier) |
+-                       (static_cast<u32>(modifier) << 6));
++                       (static_cast<u32>(modifier) << 6) |
++                       (static_cast<u32>(non_uniform) << 17));
+       }
+       OperandAddress::Write(code);
+     }
 diff --git a/src/gpu/xenos/host/presenter.cpp b/src/gpu/xenos/host/presenter.cpp
 index bbe01cf..ddd1553 100644
 --- a/src/gpu/xenos/host/presenter.cpp
@@ -1830,11 +2053,61 @@ index 8e2aae4..14b9d7b 100644
  
    bool is_depth_only_pixel_shader_ = false;
  
+diff --git a/src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp b/src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp
+index 331a9a8..582ac24 100644
+--- a/src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp
++++ b/src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp
+@@ -1062,7 +1062,8 @@ void DXBCShaderTranslator::ProcessTextureFetchInstruction(
+                                std::to_underlying(CbufferRegister::kDescriptorIndices),
+                                sampler_bindless_descriptor_index >> 2)
+                      .Select(sampler_bindless_descriptor_index & 3));
+-        sampler = dxbc::Src::S(0, dxbc::Index(coord_and_sampler_temp, 3));
++        // One value for a draw, but small draws after each other can run together on a GPU.
++        sampler = dxbc::Src::S(0, dxbc::Index(coord_and_sampler_temp, 3)).NonUniform();
+       }
+       u32 is_unsigned_temp = PushSystemTemp();
+       MarkSystemConstantUsed(SystemConstants::Index::kTextureSwizzledSigns);
+@@ -1126,7 +1127,8 @@ void DXBCShaderTranslator::ProcessTextureFetchInstruction(
+           }
+           a_.OpLOD(
+               dxbc::Dest::R(system_temp_result_, 0b0001), dxbc::Src::R(coord_and_sampler_temp), 3,
+-              dxbc::Src::T(*bindless_srv_index, dxbc::Index(is_unsigned_temp, 0), dxbc::Src::kYYYY),
++              dxbc::Src::T(*bindless_srv_index, dxbc::Index(is_unsigned_temp, 0), dxbc::Src::kYYYY)
++                  .NonUniform(),
+               sampler);
+         }
+         if (instr.dimension == xenos::FetchOpDimension::k3DOrStacked) {
+@@ -1274,7 +1276,8 @@ void DXBCShaderTranslator::ProcessTextureFetchInstruction(
+                                std::to_underlying(CbufferRegister::kDescriptorIndices),
+                                sampler_bindless_descriptor_index >> 2)
+                      .Select(sampler_bindless_descriptor_index & 3));
+-        sampler = dxbc::Src::S(0, dxbc::Index(coord_and_sampler_temp, 3));
++        // One value for a draw, but small draws after each other can run together on a GPU.
++        sampler = dxbc::Src::S(0, dxbc::Index(coord_and_sampler_temp, 3)).NonUniform();
+       }
+ 
+       a_.OpMov(dxbc::Dest::R(system_temp_result_, used_result_nonzero_components),
+@@ -1448,7 +1451,8 @@ void DXBCShaderTranslator::ProcessTextureFetchInstruction(
+             *bindless_srv_index = srv_count_++;
+           }
+           REX_ASSERT(srv_selection_temp != UINT32_MAX);
+-          srv_unsigned = dxbc::Src::T(*bindless_srv_index, dxbc::Index(srv_selection_temp, 3));
++          srv_unsigned =
++              dxbc::Src::T(*bindless_srv_index, dxbc::Index(srv_selection_temp, 3)).NonUniform();
+           srv_signed = srv_unsigned;
+         } else {
+           srv_unsigned = dxbc::Src::T(texture_binding_unsigned.bindful_srv_index,
 diff --git a/src/gpu/xenos/pipeline/texture/cache.cpp b/src/gpu/xenos/pipeline/texture/cache.cpp
-index 8f92148..d51df57 100644
+index 8f92148..03c7b73 100644
 --- a/src/gpu/xenos/pipeline/texture/cache.cpp
 +++ b/src/gpu/xenos/pipeline/texture/cache.cpp
-@@ -16,6 +16,7 @@
+@@ -11,11 +11,13 @@
+ 
+ #include <algorithm>
+ #include <cstdint>
++#include <cstring>
+ #include <iterator>
+ #include <utility>
  
  #include <rex/assert.h>
  #include <rex/chrono.h>
@@ -1842,7 +2115,7 @@ index 8f92148..d51df57 100644
  #include <rex/platform/perf.h>
  #include "gpu/xenos/pipeline/texture/cache.h"
  #include <rex/xenos/texture.h>
-@@ -40,8 +41,8 @@ const TextureCache::LoadShaderInfo TextureCache::kLoadShaderInfo[kLoadShaderCoun
+@@ -40,8 +42,8 @@ const TextureCache::LoadShaderInfo TextureCache::kLoadShaderInfo[kLoadShaderCoun
  };
  
  TextureCache::TextureCache(const xenos::RegisterFile& register_file, const XenosSettings& settings,
@@ -1853,7 +2126,7 @@ index 8f92148..d51df57 100644
      : register_file_(register_file),
        settings_(settings),
        shared_memory_(shared_memory),
-@@ -88,7 +89,7 @@ void TextureCache::CompletedSubmissionUpdated(u64 completed_submission_index) {
+@@ -88,7 +90,7 @@ void TextureCache::CompletedSubmissionUpdated(u64 completed_submission_index) {
    u64 current_time = rex::Clock::QueryHostUptimeMillis();
    // The render to texture limit is included in the soft and hard limits at 1x.
    u32 limit_scaled_resolve_add_mb = settings_.texture_cache_memory_limit_render_to_texture.Get() *
@@ -1862,7 +2135,7 @@ index 8f92148..d51df57 100644
    u32 limit_soft_mb = settings_.texture_cache_memory_limit_soft.Get() + limit_scaled_resolve_add_mb;
    u32 limit_hard_mb = settings_.texture_cache_memory_limit_hard.Get() + limit_scaled_resolve_add_mb;
    u32 limit_soft_lifetime = settings_.texture_cache_memory_limit_soft_lifetime.Get() * 1000;
-@@ -133,6 +134,10 @@ void TextureCache::BeginSubmission(u64 new_submission_index) {
+@@ -133,6 +135,28 @@ void TextureCache::BeginSubmission(u64 new_submission_index) {
  
  void TextureCache::BeginFrame() {
    ResetTextureBindings();
@@ -1870,10 +2143,28 @@ index 8f92148..d51df57 100644
 +  if (ITextureLoadListener* listener = graphics ? graphics->GetTextureLoadListener() : nullptr) {
 +    listener->OnTextureFrame(GetSharedMemory().GetMemory());
 +  }
++  if (++guest_copy_frame_ % kGuestCopyFrameInterval == 0) {
++    CheckGuestCopies();
++  }
++}
++
++void TextureCache::CheckGuestCopies() {
++  for (Texture* texture : textures_with_guest_copy_) {
++    if (!texture->HasMissedWrite()) {
++      continue;
++    }
++    const u32 address = u32{texture->GetKey().base_page} << 12;
++    ++missed_write_count_;
++    if (missed_write_count_ <= 20) {
++      REXGPU_WARN("Texture at {:08X} missed a write by the title, so it is loaded again ({})",
++                  address, missed_write_count_);
++    }
++    GetSharedMemory().InvalidateRange(address, texture->GetGuestBaseSize());
++  }
  }
  
  void TextureCache::MarkRangeAsResolved(u32 start_unscaled, u32 length_unscaled) {
-@@ -210,6 +215,32 @@ bool TextureCache::PrepareTextureLoad(Texture& texture, PendingTextureLoad& pend
+@@ -210,6 +234,32 @@ bool TextureCache::PrepareTextureLoad(Texture& texture, PendingTextureLoad& pend
    pending_range_count_out = 0;
  
    TextureKey texture_key = texture.GetKey();
@@ -1906,7 +2197,25 @@ index 8f92148..d51df57 100644
    if (base_outdated) {
      PendingSharedMemoryRange pending_range;
      pending_range.start = texture_key.base_page << 12;
-@@ -520,7 +551,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
+@@ -259,6 +309,9 @@ bool TextureCache::CommitPreparedTextureLoad(const PendingTextureLoad& pending_l
+ 
+   // Scaled resolves are watched too, to detect CPU reuse of the memory.
+   texture.UpdateAndWatch(GetSharedMemory().AcquireLock());
++  if (pending_load.load_base) {
++    texture.KeepGuestCopy();
++  }
+   texture.LogAction("Loaded");
+ 
+   return true;
+@@ -488,6 +541,7 @@ TextureCache::Texture::Texture(TextureCache& texture_cache, const TextureKey& ke
+ }
+ 
+ TextureCache::Texture::~Texture() {
++  std::erase(texture_cache_.textures_with_guest_copy_, this);
+   {
+     // The handles are read and unlinked under the watch lock.
+     SharedMemory& shared_memory = GetTextureCache().GetSharedMemory();
+@@ -520,7 +574,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
    SharedMemory& shared_memory = GetTextureCache().GetSharedMemory();
    if (base_outdated_) {
      REX_ASSERT(GetGuestBaseSize() != 0);
@@ -1916,7 +2225,7 @@ index 8f92148..d51df57 100644
        base_outdated_ = false;
        base_watch_handle_ =
            shared_memory.WatchMemoryRange(watch_lock, GetKey().base_page << 12, GetGuestBaseSize(),
-@@ -532,7 +564,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
+@@ -532,7 +587,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
    }
    if (mips_outdated_) {
      REX_ASSERT(GetGuestMipsSize() != 0);
@@ -1926,7 +2235,53 @@ index 8f92148..d51df57 100644
        mips_outdated_ = false;
        mips_watch_handle_ =
            shared_memory.WatchMemoryRange(watch_lock, GetKey().mip_page << 12, GetGuestMipsSize(),
-@@ -630,7 +663,12 @@ u32 TextureCache::GetIntegerScaleBits(xenos::TextureFormat guest_format, u32 num
+@@ -544,6 +600,45 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
+   }
+ }
+ 
++void TextureCache::Texture::KeepGuestCopy() {
++  guest_copy_.clear();
++  const u32 size = GetGuestBaseSize();
++  if (key_.tiled || key_.scaled_resolve || key_.base_page == 0 || size == 0 ||
++      size > kGuestCopyMaxSize || key_.dimension != xenos::DataDimension::k2DOrStacked ||
++      key_.format != xenos::TextureFormat::k_8_8_8_8) {
++    return;
++  }
++  std::vector<Texture*>& all = texture_cache_.textures_with_guest_copy_;
++  if (std::find(all.begin(), all.end(), this) == all.end()) {
++    if (all.size() >= kGuestCopyMaxCount) {
++      all.front()->guest_copy_.clear();
++      all.erase(all.begin());
++    }
++    all.push_back(this);
++  }
++  const auto memory = texture_cache_.GetSharedMemory().GetMemory().GetReadOnlyPhysicalSpan(
++      {u32{key_.base_page} << 12, size});
++  if (memory) {
++    // A write during or after the upload makes the texture outdated, and then this is not used.
++    const u8* source = reinterpret_cast<const u8*>(memory->data());
++    guest_copy_.assign(source, source + size);
++  }
++}
++
++bool TextureCache::Texture::HasMissedWrite() const {
++  if (guest_copy_.empty() || (GetOutdatedMask() & kOutdatedBitBase)) {
++    return false;
++  }
++  const auto memory = texture_cache_.GetSharedMemory().GetMemory().GetReadOnlyPhysicalSpan(
++      {u32{key_.base_page} << 12, static_cast<u32>(guest_copy_.size())});
++  if (!memory || std::memcmp(memory->data(), guest_copy_.data(), guest_copy_.size()) == 0) {
++    return false;
++  }
++  // The first write to a watched page makes the texture outdated before the data changes.
++  const auto lock = texture_cache_.GetSharedMemory().AcquireLock();
++  return !IsBaseOutdated(lock);
++}
++
+ void TextureCache::Texture::MarkAsUsed() {
+   if (!in_usage_list_) {
+     return;
+@@ -630,7 +725,12 @@ u32 TextureCache::GetIntegerScaleBits(xenos::TextureFormat guest_format, u32 num
  
  TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
    REX_PROFILE_SCOPE("gpu");
@@ -1940,7 +2295,7 @@ index 8f92148..d51df57 100644
      xenos::GuestTextureLayout scaled_resolve_guest_layout = key.GetGuestLayout();
      if ((scaled_resolve_guest_layout.base.level_data_extent_bytes &&
           IsRangeScaledResolved(key.base_page << 12,
-@@ -647,8 +685,8 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
+@@ -647,8 +747,8 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
      host_width_out = key.GetWidth();
      host_height_out = key.GetHeight();
      if (key.scaled_resolve) {
@@ -1951,7 +2306,7 @@ index 8f92148..d51df57 100644
      }
      host_depth_or_array_size_out = key.GetDepthOrArraySize();
    };
-@@ -897,7 +935,23 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
+@@ -897,7 +997,23 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
    if (!IsDrawResolutionScaled()) {
      return false;
    }
@@ -1975,7 +2330,7 @@ index 8f92148..d51df57 100644
    start_unscaled = std::min(start_unscaled, SharedMemory::kBufferSize);
    length_unscaled = std::min(length_unscaled, SharedMemory::kBufferSize - start_unscaled);
    if (!length_unscaled) {
-@@ -910,7 +964,6 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
+@@ -910,7 +1026,6 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
    u32 block_last = page_last >> 5;
    u32 l2_block_first = block_first >> 6;
    u32 l2_block_last = block_last >> 6;
@@ -1984,7 +2339,7 @@ index 8f92148..d51df57 100644
      u64 l2_block = scaled_resolve_pages_l2_[i];
      if (i == l2_block_first) {
 diff --git a/src/gpu/xenos/pipeline/texture/cache.h b/src/gpu/xenos/pipeline/texture/cache.h
-index 0e68e2d..2d7bbd9 100644
+index 0e68e2d..015ce7d 100644
 --- a/src/gpu/xenos/pipeline/texture/cache.h
 +++ b/src/gpu/xenos/pipeline/texture/cache.h
 @@ -24,6 +24,7 @@
@@ -2015,7 +2370,28 @@ index 0e68e2d..2d7bbd9 100644
    }
  
    virtual void ClearCache();
-@@ -372,8 +379,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -213,6 +220,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+ 
+     void WatchCallback(bool is_mip);
+ 
++    /** Keeps what guest memory has after a load, for CheckGuestCopies. */
++    void KeepGuestCopy();
++    /** Reports whether the texture counts as current although guest memory has other data now. */
++    bool HasMissedWrite() const;
++
+     /** Updates the last usage and moves the texture to the end of the LRU usage queue. */
+     void MarkAsUsed();
+ 
+@@ -249,6 +261,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+     std::atomic<u32> outdated_mask_{0};
+     SharedMemory::WatchHandle base_watch_handle_ = nullptr;
+     SharedMemory::WatchHandle mips_watch_handle_ = nullptr;
++
++    std::vector<u8> guest_copy_;
+   };
+ 
+   /**
+@@ -372,8 +386,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
    };
  
    explicit TextureCache(const xenos::RegisterFile& register_file, const XenosSettings& settings,
@@ -2026,7 +2402,7 @@ index 0e68e2d..2d7bbd9 100644
  
    const xenos::RegisterFile& GetRegisterFile() const { return register_file_; }
    SharedMemory& GetSharedMemory() const { return shared_memory_; }
-@@ -492,6 +499,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -492,6 +506,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
     * @param length_unscaled Length in bytes, unscaled.
     */
    bool IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled);
@@ -2038,7 +2414,7 @@ index 0e68e2d..2d7bbd9 100644
    /**
     * Global shared memory invalidation callback that unmarks scaled resolved texture data.
     *
-@@ -507,8 +519,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -507,8 +526,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
    const xenos::RegisterFile& register_file_;
    const XenosSettings& settings_;
    SharedMemory& shared_memory_;
@@ -2049,6 +2425,25 @@ index 0e68e2d..2d7bbd9 100644
  
    static const LoadShaderInfo kLoadShaderInfo[kLoadShaderCount];
  
+@@ -538,6 +557,18 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+   /** Set by a memory watch, forcing a recheck of textures regardless of fetch constant changes. */
+   std::atomic<bool> texture_became_outdated_{false};
+ 
++  /**
++   * Compares small linear textures, which titles write with the CPU, with guest memory. One that
++   * differs without being outdated is logged and loaded again.
++   */
++  void CheckGuestCopies();
++  static constexpr u32 kGuestCopyMaxSize = 256 * 1024;
++  static constexpr size_t kGuestCopyMaxCount = 16;
++  static constexpr u32 kGuestCopyFrameInterval = 16;
++  std::vector<Texture*> textures_with_guest_copy_;
++  u32 guest_copy_frame_ = 0;
++  u32 missed_write_count_ = 0;
++
+   std::array<TextureBinding, xenos::kTextureFetchConstantCount> texture_bindings_;
+   u32 texture_bindings_in_sync_ = 0;
+   /** Bindings to check for outdated textures at their next use. */
 diff --git a/src/gpu/xenos/resolve_recurrence.h b/src/gpu/xenos/resolve_recurrence.h
 new file mode 100644
 index 0000000..93d4d1b
@@ -8009,7 +8404,7 @@ index 0000000..b97e681
 +                                uint bpb) {
 +   return p.x * int(bpb) + (p.z * int(height_aligned) + p.y) * int(pitch);
 diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
-index 480c0c6..97c5064 100644
+index 480c0c6..1e3be86 100644
 --- a/src/gpu/xenos/shared_memory.cpp
 +++ b/src/gpu/xenos/shared_memory.cpp
 @@ -50,6 +50,7 @@ void SharedMemory::InitializeCommon() {
@@ -8038,7 +8433,7 @@ index 480c0c6..97c5064 100644
  }
  
  void SharedMemory::SetSystemPageFlagsValidWithGPUDataWritten() {
-@@ -277,6 +282,28 @@ void SharedMemory::RangeWrittenByGPU(u32 start, u32 length) {
+@@ -277,6 +282,33 @@ void SharedMemory::RangeWrittenByGPU(u32 start, u32 length) {
    MarkRangeValid(start, length, true);
  }
  
@@ -8064,10 +8459,15 @@ index 480c0c6..97c5064 100644
 +  }
 +}
 +
++void SharedMemory::InvalidateRange(u32 start, u32 length) {
++  const auto lock = AcquireLock();
++  OnPhysicalWrite({start, length}, true);
++}
++
  bool SharedMemory::IsRangeValid(const ScopeGuard&, u32 start, u32 length) const {
    if (length == 0 || start >= kBufferSize) {
      return true;
-@@ -581,12 +608,14 @@ PhysicalRange SharedMemory::OnPhysicalWrite(PhysicalRange range, bool exact_rang
+@@ -581,12 +613,14 @@ PhysicalRange SharedMemory::OnPhysicalWrite(PhysicalRange range, bool exact_rang
  
    if (!exact_range && !exact_write_invalidation_) {
      if (page_first & 63) {
@@ -8084,7 +8484,7 @@ index 480c0c6..97c5064 100644
        gpu_written_end &= ~((static_cast<u64>(1) << ((page_last & 63) + 1)) - 1);
        page_last = (page_last & ~static_cast<u32>(63)) +
                    (std::max(rex::tzcnt(gpu_written_end), static_cast<u8>(1)) - 1);
-@@ -608,6 +637,7 @@ PhysicalRange SharedMemory::OnPhysicalWrite(PhysicalRange range, bool exact_rang
+@@ -608,6 +642,7 @@ PhysicalRange SharedMemory::OnPhysicalWrite(PhysicalRange range, bool exact_rang
      }
      StoreBits(system_page_flags_valid_[i], system_page_flags_valid_[i] & ~invalidate_bits);
      system_page_flags_valid_and_gpu_written_[i] &= ~invalidate_bits;
@@ -8093,7 +8493,7 @@ index 480c0c6..97c5064 100644
  
    FireWatchesLocked(page_first, page_last, false);
 diff --git a/src/gpu/xenos/shared_memory.h b/src/gpu/xenos/shared_memory.h
-index dd15309..729c77a 100644
+index dd15309..cb46062 100644
 --- a/src/gpu/xenos/shared_memory.h
 +++ b/src/gpu/xenos/shared_memory.h
 @@ -38,6 +38,9 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
@@ -8106,7 +8506,7 @@ index dd15309..729c77a 100644
    void SetSystemPageFlagsValidWithGPUDataWritten();
    void InvalidateAllPages();
  
-@@ -119,6 +122,13 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+@@ -119,6 +122,16 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
     */
    void RangeWrittenByGPU(u32 start, u32 length);
  
@@ -8117,10 +8517,13 @@ index dd15309..729c77a 100644
 +   */
 +  void ReloadRange(u32 start, u32 length);
 +
++  /** Handles the range as if the CPU has just written it. */
++  void InvalidateRange(u32 start, u32 length);
++
    /**
     * Returns true when every page of the range holds the current guest data, uploaded or written by
     * the GPU and not invalidated by the CPU since.
-@@ -142,8 +152,6 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+@@ -142,8 +155,6 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
    static constexpr u32 kHostGPUMemoryOptimalSparseAllocationLog2 = 22;
    static_assert(kHostGPUMemoryOptimalSparseAllocationLog2 <= kBufferSizeLog2);
  
@@ -8129,7 +8532,7 @@ index dd15309..729c77a 100644
    u32 GetPageSizeLog2() const { return page_size_log2_; }
  
    u32 GetHostGPUMemorySparseGranularityLog2() const {
-@@ -226,6 +234,11 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+@@ -226,6 +237,11 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
     */
    std::vector<u64> system_page_flags_valid_;
    std::vector<u64> system_page_flags_valid_and_gpu_written_;
@@ -8210,29 +8613,80 @@ index 6296a1a..00a0260 100644
                "Enable CPU readback of shader memexport writes. Keeps guest memory coherent and "
                "adds GPU and CPU sync cost");
 diff --git a/src/hid/input_system.cpp b/src/hid/input_system.cpp
-index 7619cf3..ebc5568 100644
+index 7619cf3..3b31b4b 100644
 --- a/src/hid/input_system.cpp
 +++ b/src/hid/input_system.cpp
-@@ -81,6 +81,8 @@ struct InputSystem::State {
+@@ -14,6 +14,7 @@
+ #include "hid/binding_set.h"
+ #include "hid/input_internal.h"
+ #include "hid/key_capture.h"
++#include "hid/pad_buttons.h"
+ 
+ namespace rex::hid {
+ 
+@@ -73,6 +74,7 @@ struct InputSystem::State {
+   std::vector<detail::Device> devices;
+   std::array<std::vector<detail::DeviceKey>, detail::kMaxUsers> users;
+   detail::ActiveDeviceTracker active;
++  detail::PadButtonMap pad_buttons;
+   std::array<detail::KeystrokeSynth, detail::kMaxUsers> synth;
+   std::array<bool, detail::kMaxUsers> connected{};
+   std::array<u16, detail::kMaxUsers> consumed{};
+@@ -81,6 +83,10 @@ struct InputSystem::State {
    std::array<rex::hid::PadState, detail::kMaxUsers> last_state{};
    std::array<u64, detail::kMaxUsers> last_signature{};
    std::atomic<i32> ui_blocks{0};
 +  /** One bit per user whose next read takes the buttons held when a UI block ended. */
 +  std::atomic<u32> consume_held{0};
++  /** For GetHeldPadInputs. */
++  std::array<std::atomic<u32>, detail::kMaxUsers> held_inputs{};
  
    std::atomic<bool> focused{true};
    std::atomic<bool> captured{true};
-@@ -228,6 +230,9 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
+@@ -224,24 +230,42 @@ bool InputSystem::State::ChooseDeviceLocked(u32 user, detail::DeviceKey& out) co
+ 
+ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
+   if (user >= detail::kMaxUsers || users[user].empty()) {
++    if (user < detail::kMaxUsers) {
++      held_inputs[user].store(0, std::memory_order_relaxed);
++    }
+     return std::unexpected(NotFound("no pad is assigned to the user"));
    }
    rex::hid::PadState merged;
    bool any = false;
++  u32 held = 0;
 +  // The block count first. When it reads 0, the bit that ReleaseUIBlock set before it is visible.
 +  const bool blocked = ui_blocks.load() > 0;
 +  const bool released = !blocked && (consume_held.load() & (1u << user)) != 0;
++  pad_buttons.Update(owner.GetSettings().pad_buttons.Get());
    for (const detail::DeviceKey& key : users[user]) {
      auto state = sources[key.source]->GetDeviceState(key.id);
      if (!state) {
-@@ -249,7 +254,7 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
+       continue;
+     }
++    const bool is_pad = key.source != keyboard_mouse_source;
++    const u32 held_here = is_pad ? detail::PadButtonMap::GetHeld(*state) : 0;
++    if (is_pad) {
++      pad_buttons.Apply(*state);
++    }
+     const bool neutral = key.source == keyboard_mouse_source
+                              ? !IsActive()
+                              : !focused.load(std::memory_order_relaxed) &&
+                                    !owner.GetSettings().background_input.Get();
+     if (neutral) {
+       *state = rex::hid::PadState{};
++    } else {
++      held |= held_here;
+     }
+     active.Observe(user, key, *state);
+     u16 pressed = sources[key.source]->TakeDevicePresses(key.id);
++    if (is_pad) {
++      pressed = pad_buttons.Apply(pressed);
++    }
+     for (detail::Device& device : devices) {
+       if (device.key == key) {
+         pressed |= static_cast<u16>(state->buttons & ~device.seen_buttons);
+@@ -249,7 +273,7 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
          break;
        }
      }
@@ -8241,7 +8695,15 @@ index 7619cf3..ebc5568 100644
        presses[user] |= pressed;
      }
      if (!any) {
-@@ -267,16 +272,21 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
+@@ -259,6 +283,7 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
+       detail::MergeInto(merged, *state);
+     }
+   }
++  held_inputs[user].store(held, std::memory_order_relaxed);
+   if (!any) {
+     return std::unexpected(NotFound("no device answers for the user"));
+   }
+@@ -267,16 +292,21 @@ Result<rex::hid::PadState> InputSystem::State::ReadRawLocked(u32 user) {
    }
    detail::ApplyDeadzones(merged, owner.GetSettings().left_stick_deadzone.Get(),
                           owner.GetSettings().right_stick_deadzone.Get());
@@ -8264,7 +8726,18 @@ index 7619cf3..ebc5568 100644
      state = {};
    } else if (consumed[user] != 0) {
      consumed[user] &= state.buttons;
-@@ -603,21 +613,12 @@ void InputSystem::AcquireUIBlock() {
+@@ -415,6 +445,10 @@ Result<InputSystem::PadReading> InputSystem::GetState(u32 user) {
+   return result;
+ }
+ 
++u32 InputSystem::GetHeldPadInputs(u32 user) const {
++  return user < detail::kMaxUsers ? state_->held_inputs[user].load(std::memory_order_relaxed) : 0;
++}
++
+ Result<u16> InputSystem::TakePadPresses(u32 user) {
+   State& state = *state_;
+   std::vector<ConnectionEvent> events;
+@@ -603,21 +637,12 @@ void InputSystem::AcquireUIBlock() {
  }
  
  void InputSystem::ReleaseUIBlock() {
@@ -8291,6 +8764,162 @@ index 7619cf3..ebc5568 100644
    state.NotifyPointerListener();
  }
  
+diff --git a/src/hid/input_system.h b/src/hid/input_system.h
+index 0ea2320..cffc734 100644
+--- a/src/hid/input_system.h
++++ b/src/hid/input_system.h
+@@ -66,6 +66,7 @@ class InputSystem final : public rex::hid::IInputSystem {
+   [[nodiscard]] std::string VirtualKeyToString(VirtualKey key) const override;
+   [[nodiscard]] Result<InputSource> ParseInputSource(std::string_view text) const override;
+   [[nodiscard]] std::string InputSourceToString(const InputSource& source) const override;
++  [[nodiscard]] u32 GetHeldPadInputs(u32 user) const override;
+ 
+   void OnInputEvent(InputEvent& event) override;
+   void SetInputCaptured(bool captured) override;
+diff --git a/src/hid/pad_buttons.h b/src/hid/pad_buttons.h
+new file mode 100644
+index 0000000..478b7fe
+--- /dev/null
++++ b/src/hid/pad_buttons.h
+@@ -0,0 +1,138 @@
++/**
++ * @file        hid/pad_buttons.h
++ *
++ * @copyright   Copyright (c) 2026 Tom Clay <tomc@tctechstuff.com>
++ *              All rights reserved.
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <string>
++#include <string_view>
++
++#include <rex/hid/pad.h>
++#include <rex/input_keys.h>
++#include <rex/types.h>
++
++#include "hid/input_internal.h"
++
++namespace rex::hid::detail {
++
++/**
++ * Lets buttons of a pad take the place of others. The text lists pairs such as "PadA=PadB": the
++ * button the title reads, and the button of the pad that presses it. Triggers count as buttons.
++ * Names are those of ParseInputSource. A pair with another name is left out.
++ */
++class PadButtonMap {
++ public:
++  /** The buttons and triggers of PadInput, which come before the stick directions. */
++  static constexpr size_t kCount = 16;
++
++  void Update(const std::string& text) {
++    if (text == text_) {
++      return;
++    }
++    text_ = text;
++    changed_ = false;
++    for (size_t i = 0; i < kCount; ++i) {
++      from_[i] = i;
++    }
++    for (std::string_view rest = text_; !rest.empty();) {
++      const std::string_view pair = rest.substr(0, rest.find(','));
++      rest.remove_prefix(std::min(rest.size(), pair.size() + 1));
++      const size_t equals = pair.find('=');
++      if (equals == std::string_view::npos) {
++        continue;
++      }
++      const size_t title = Parse(pair.substr(0, equals));
++      const size_t pad = Parse(pair.substr(equals + 1));
++      if (title < kCount && pad < kCount) {
++        from_[title] = pad;
++        changed_ = changed_ || title != pad;
++      }
++    }
++  }
++
++  void Apply(rex::hid::PadState& state) const {
++    if (!changed_) {
++      return;
++    }
++    const rex::hid::PadState pad = state;
++    state.buttons = static_cast<u16>(state.buttons & ~kMapped);
++    for (size_t i = 0; i < kCount; ++i) {
++      const u8 pressure = GetPressure(pad, from_[i]);
++      if (i == kLeftTrigger) {
++        state.left_trigger = pressure;
++      } else if (i == kRightTrigger) {
++        state.right_trigger = pressure;
++      } else if (pressure >= kTriggerThreshold) {
++        state.buttons = static_cast<u16>(state.buttons | kBits[i]);
++      }
++    }
++  }
++
++  /** The buttons and triggers that are down, one bit per PadInput. */
++  static u32 GetHeld(const rex::hid::PadState& pad) {
++    u32 held = 0;
++    for (size_t i = 0; i < kCount; ++i) {
++      held |= GetPressure(pad, i) >= kTriggerThreshold ? 1u << i : 0u;
++    }
++    return held;
++  }
++
++  /** Maps button bits that carry no pressure. */
++  u16 Apply(u16 buttons) const {
++    rex::hid::PadState state;
++    state.buttons = buttons;
++    Apply(state);
++    return state.buttons;
++  }
++
++ private:
++  static constexpr size_t kLeftTrigger = static_cast<size_t>(PadInput::kLeftTrigger);
++  static constexpr size_t kRightTrigger = static_cast<size_t>(PadInput::kRightTrigger);
++  /** In the order of PadInput, 0 for the triggers. */
++  static constexpr std::array<u16, kCount> kBits = {kPadDPadUp,
++                                                    kPadDPadDown,
++                                                    kPadDPadLeft,
++                                                    kPadDPadRight,
++                                                    kPadStart,
++                                                    kPadBack,
++                                                    kPadLeftThumb,
++                                                    kPadRightThumb,
++                                                    kPadA,
++                                                    kPadB,
++                                                    kPadX,
++                                                    kPadY,
++                                                    0,
++                                                    0,
++                                                    kPadLeftShoulder,
++                                                    kPadRightShoulder};
++  static constexpr u16 kMapped = 0xF3FF;
++
++  static size_t Parse(std::string_view name) {
++    const auto source = ::rex::ParseInputSource(name);
++    return source && source->type == InputSourceType::kPadButton ? source->code : kCount;
++  }
++
++  static u8 GetPressure(const rex::hid::PadState& pad, size_t input) {
++    if (input == kLeftTrigger) {
++      return pad.left_trigger;
++    }
++    if (input == kRightTrigger) {
++      return pad.right_trigger;
++    }
++    return (pad.buttons & kBits[input]) != 0 ? 0xFF : 0;
++  }
++
++  std::string text_;
++  std::array<size_t, kCount> from_{};
++  bool changed_ = false;
++};
++
++}  // namespace rex::hid::detail
 diff --git a/src/ui/overlay/achievement_overlay.cpp b/src/ui/overlay/achievement_overlay.cpp
 index e1ba6d7..ada66e7 100644
 --- a/src/ui/overlay/achievement_overlay.cpp
@@ -8519,6 +9148,27 @@ index 0000000..128ab28
 +      REQUIRE(wrong == 0);
 +    }
 +  }
++}
+diff --git a/tests/unit/gpu/dxbc_operand_test.cpp b/tests/unit/gpu/dxbc_operand_test.cpp
+index b25da45..bca04ad 100644
+--- a/tests/unit/gpu/dxbc_operand_test.cpp
++++ b/tests/unit/gpu/dxbc_operand_test.cpp
+@@ -29,3 +29,16 @@ REX_TEST_CASE("An outer swizzle selects from the source swizzle", "[gpu][dxbc]")
+ REX_TEST_CASE("An identity outer swizzle keeps the source swizzle", "[gpu][dxbc]") {
+   CHECK(Src::R(3, kYZWX).SwizzleSwizzled(Src::kXYZW).swizzle == kYZWX);
+ }
++
++REX_TEST_CASE("A non-uniform index is marked in the extended operand token", "[gpu][dxbc]") {
++  const Src plain = Src::T(1, rex::gpu::dxbc::Index(5, 3));
++  std::vector<rex::u32> expected, marked;
++  plain.Write(expected, false, 0b1111, true);
++  plain.NonUniform().Write(marked, false, 0b1111, true);
++  CHECK(plain.GetLength(0b1111, true) == expected.size());
++  CHECK(plain.NonUniform().GetLength(0b1111, true) == marked.size());
++  // The first token says that a second follows: type 1 is a modifier, bit 17 is non-uniform.
++  expected[0] |= rex::u32{1} << 31;
++  expected.insert(expected.begin() + 1, 0x00020001);
++  CHECK(marked == expected);
 +}
 diff --git a/tests/unit/gpu/mip_draw_test.cpp b/tests/unit/gpu/mip_draw_test.cpp
 new file mode 100644
@@ -8806,7 +9456,7 @@ index 0000000..e41a2d4
 +  REQUIRE(guest == std::vector<u32>{0xC0105u, 0x1D1CE5u, 0xC0105u, 0x1D1CE5u});
 +}
 diff --git a/tests/unit/gpu/texture_cache_test.cpp b/tests/unit/gpu/texture_cache_test.cpp
-index e426e55..14278c8 100644
+index e426e55..e70535d 100644
 --- a/tests/unit/gpu/texture_cache_test.cpp
 +++ b/tests/unit/gpu/texture_cache_test.cpp
 @@ -217,6 +217,54 @@ REX_TEST_CASE_METHOD(
@@ -8864,6 +9514,48 @@ index e426e55..14278c8 100644
  REX_TEST_CASE_METHOD(Fixture, "Two bindings of one texture load it once", "[gpu][texture_cache]") {
    XenosOwner settings;
    auto& memory = rex::test::GetTestMemory();
+@@ -290,3 +338,41 @@ REX_TEST_CASE_METHOD(Fixture, "A write to one of 8 bound textures updates no hos
+   CHECK(cache.binding_slots == binding_slots);
+   CHECK(cache.loads == 9);
+ }
++
++REX_TEST_CASE_METHOD(Fixture, "A linear texture that missed a write is found and loaded again",
++                     "[gpu][texture_cache]") {
++  XenosOwner settings;
++  auto& memory = rex::test::GetTestMemory();
++  FakeTitleContext title(memory);
++  TestSharedMemory shared(title);
++  rex::xenos::RegisterFile registers;
++  rex::xenos::TextureFetch fetch = MakeTextureFetch2D(TextureAddress(0), 256, 256);
++  fetch.tiled = 0;
++  SetTextureFetch(registers, 0, fetch);
++  TestTextureCache cache(registers, settings, shared);
++  const auto draw_frames = [&cache] {
++    for (rex::u32 i = 0; i < 16; ++i) {
++      cache.BeginFrame();
++      cache.RequestTextures(1);
++    }
++  };
++
++  cache.RequestTextures(1);
++  REQUIRE(cache.loads == 1);
++  draw_frames();
++  CHECK(cache.loads == 1);
++
++  // The write watch does not see this one.
++  rex::u8* data = memory.TranslatePhysical<rex::u8*>(TextureAddress(0));
++  data[0x12345] ^= 0xFF;
++  draw_frames();
++  CHECK(cache.loads == 2);
++  draw_frames();
++  CHECK(cache.loads == 2);
++
++  // A write that was seen loads it once and not twice.
++  data[0x12345] ^= 0xFF;
++  WriteFromCpu(shared, TextureAddress(0) + 0x12000, 0x1000);
++  draw_frames();
++  CHECK(cache.loads == 3);
++}
 diff --git a/tests/unit/gpu/texture_layout_test.cpp b/tests/unit/gpu/texture_layout_test.cpp
 index de6327c..e5c4e30 100644
 --- a/tests/unit/gpu/texture_layout_test.cpp
@@ -8948,7 +9640,7 @@ index 60d604e..e04840d 100644
      if (found == g_fake[N].states.end()) {
        return rex::Err<rex::hid::PadState>(rex::ErrorCategory::kNotFound, "gone");
 diff --git a/tests/unit/hid/input_system_test.cpp b/tests/unit/hid/input_system_test.cpp
-index 9755ea2..8ee412e 100644
+index 9755ea2..b147032 100644
 --- a/tests/unit/hid/input_system_test.cpp
 +++ b/tests/unit/hid/input_system_test.cpp
 @@ -11,6 +11,10 @@
@@ -8998,3 +9690,89 @@ index 9755ea2..8ee412e 100644
  REX_TEST_CASE("pad presses mask guide when off", "[hid]") {
    Run("fake_a", [](rex::hid::IInputSystem& input) {
      g_fake[0].devices = {MakePad(1, 0)};
+@@ -740,3 +773,85 @@ REX_TEST_CASE("a keyboard tap between two reads is a pad press", "[hid]") {
+   CHECK(*input.TakePadPresses(0) == 0);
+   app.Shutdown();
+ }
++
++REX_TEST_CASE("pad buttons take the place of others", "[hid]") {
++  Run("fake_a", [](rex::hid::IInputSystem& input) {
++    g_fake[0].devices = {MakePad(1, 0)};
++    const auto read = [&](rex::hid::PadState state) {
++      g_fake[0].states[1] = state;
++      return input.GetState(0)->state;
++    };
++    auto& setting = input.GetSettings().pad_buttons;
++    REQUIRE(setting.Set("PadA=PadB,PadB=PadA"));
++    CHECK(read(Buttons(rex::hid::kPadA)).buttons == rex::hid::kPadB);
++    CHECK(read(Buttons(rex::hid::kPadB)).buttons == rex::hid::kPadA);
++    CHECK(read(Buttons(rex::hid::kPadX | rex::hid::kPadB)).buttons ==
++          (rex::hid::kPadX | rex::hid::kPadA));
++    (void)input.TakePadPresses(0);
++    g_fake[0].states[1] = Buttons(0);
++    g_fake[0].presses[1] = rex::hid::kPadA;
++    CHECK(*input.TakePadPresses(0) == rex::hid::kPadB);
++
++    REQUIRE(setting.Set("PadRT=PadRB,PadRB=PadRT"));
++    rex::hid::PadState state = Buttons(rex::hid::kPadRightShoulder);
++    CHECK(read(state).right_trigger == 255);
++    CHECK(read(state).buttons == 0);
++    state = {};
++    state.right_trigger = 200;
++    state.left_trigger = 90;
++    CHECK(read(state).buttons == rex::hid::kPadRightShoulder);
++    CHECK(read(state).right_trigger == 0);
++    CHECK(read(state).left_trigger == 90);
++
++    REQUIRE(setting.Set("PadA=Nothing,,=,PadX=PadY,PadY=PadX"));
++    CHECK(read(Buttons(rex::hid::kPadA)).buttons == rex::hid::kPadA);
++    CHECK(read(Buttons(rex::hid::kPadY)).buttons == rex::hid::kPadX);
++    REQUIRE(setting.Set(""));
++    CHECK(read(Buttons(rex::hid::kPadY)).buttons == rex::hid::kPadY);
++  });
++}
++
++REX_TEST_CASE("a menu can ask which buttons of the pad are down", "[hid]") {
++  Run("fake_a", [](rex::hid::IInputSystem& input) {
++    using rex::PadInput;
++    const auto bit = [](PadInput pad_input) { return 1u << static_cast<u32>(pad_input); };
++    g_fake[0].devices = {MakePad(1, 0)};
++    const auto read = [&](rex::hid::PadState state) {
++      g_fake[0].states[1] = state;
++      (void)input.GetState(0);
++      return input.GetHeldPadInputs(0);
++    };
++    CHECK(read({}) == 0);
++    REQUIRE(input.GetSettings().pad_buttons.Set("PadA=PadB,PadB=PadA"));
++    CHECK(read(Buttons(rex::hid::kPadA)) == bit(PadInput::kA));
++    CHECK(read(Buttons(rex::hid::kPadB | rex::hid::kPadDPadRight)) ==
++          (bit(PadInput::kB) | bit(PadInput::kDpadRight)));
++    rex::hid::PadState state;
++    state.left_trigger = 200;
++    state.right_trigger = 5;
++    state.thumb_lx = 32000;
++    CHECK(read(state) == bit(PadInput::kLeftTrigger));
++    input.AcquireUIBlock();
++    CHECK(read(Buttons(rex::hid::kPadStart)) == bit(PadInput::kStart));
++    CHECK(input.GetState(0)->state.buttons == 0);
++    input.ReleaseUIBlock();
++    CHECK(read({}) == 0);
++    CHECK(input.GetHeldPadInputs(9) == 0);
++    REQUIRE(input.GetSettings().pad_buttons.Set(""));
++  });
++}
++
++REX_TEST_CASE("the keyboard does not follow the buttons of the pad", "[hid]") {
++  rex::test_ui::UIApp app;
++  app.input_drivers = "none";
++  REQUIRE(app.Start());
++  rex::hid::IInputSystem& input = app.GetInput();
++  REQUIRE(input.GetSettings().mnk_mode.Set(true));
++  REQUIRE(input.GetSettings().pad_buttons.Set("PadA=PadB,PadB=PadA"));
++  REQUIRE(input.TakePadPresses(0).has_value());
++  rex::test_ui::DeliverKey(rex::InputEvent::Type::kKeyDown, rex::VirtualKey::kSpace);
++  rex::test_ui::DeliverKey(rex::InputEvent::Type::kKeyUp, rex::VirtualKey::kSpace);
++  app.Pump();
++  CHECK(*input.TakePadPresses(0) == rex::hid::kPadA);
++  app.Shutdown();
++}

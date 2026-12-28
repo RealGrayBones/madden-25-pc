@@ -32,7 +32,8 @@ namespace Madden25
         {
             try
             {
-                string file = Project.At("launcher", "tile-" + name + ".jpg");
+                // A texture pack brings its own with a full path.
+                string file = Path.IsPathRooted(name) ? name : Project.At("launcher", "tile-" + name + ".jpg");
                 return File.Exists(file) ? Read(File.ReadAllBytes(file)) : null;
             }
             catch (IOException) { return null; }
@@ -290,6 +291,14 @@ namespace Madden25
                 float name = Lettering.MeasureName("MADDEN ", letters);
                 Lettering.DrawName(g, "MADDEN", letters, Theme.Ink, new RectangleF(Left, 24, 400, 50));
                 Lettering.DrawName(g, "25", letters, Theme.Red, new RectangleF(Left + name, 24, 200, 50));
+                // A plate behind it, as under the logo in the game.
+                float x = Left + name + Lettering.MeasureName("25", letters) + 8;
+                using (SolidBrush plate = new SolidBrush(Theme.Ink))
+                    g.FillPolygon(plate, new PointF[] { new PointF(x + 7, 34.5f), new PointF(x + 58, 34.5f), new PointF(x + 51, 63.5f), new PointF(x, 63.5f) });
+                // Leaning like the name.
+                using (Matrix lean = new Matrix(1, 0, -.21f, 1, .21f * 49, 0)) g.MultiplyTransform(lean);
+                Lettering.Draw(g, "PC", 17, Color.White, new RectangleF(x, 24, 58, 50), StringAlignment.Center);
+                g.ResetTransform();
             }
             return result;
         }

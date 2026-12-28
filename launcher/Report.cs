@@ -61,6 +61,7 @@ namespace Madden25
                 if (name != "unknown") text.AppendLine("Graphics: " + name + ", driver " + Hardware.Read(key, "DriverVersion"));
             }
             text.AppendLine("Preset: " + settings.PresetName);
+            text.AppendLine("Texture packs: " + Mods.Describe());
             text.AppendLine("Resolution: " + settings.Resolution);
             text.AppendLine("Display: " + settings.Display);
             text.AppendLine("Frame rate: " + settings.FrameRate);

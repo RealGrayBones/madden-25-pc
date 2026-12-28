@@ -30,13 +30,25 @@ if (-not $same) {
   }
 }
 
+# Nothing to do when it was already built from this. CMake would link all of it again each time.
+$installed = Join-Path $Sdk '.git\madden25-installed.txt'
+$from = "$((Get-FileHash -LiteralPath $Patch).Hash) $SdkCommit $ToolsUsed $Root"
+if ((Test-Path -LiteralPath $installed) -and (Get-Content -LiteralPath $installed -TotalCount 1) -eq $from -and
+    (Test-Path -LiteralPath (Join-Path $SdkInstall 'bin\rexglue.exe')) -and (Test-Path -LiteralPath (Join-Path $SdkInstall 'bin\rexgpurd.dll'))) {
+  Write-Host 'The engine is up to date.'
+  return
+}
+if (Test-Path -LiteralPath $installed) { Remove-Item -LiteralPath $installed }
 Push-Location $Sdk
 try {
   $pythonPath = $Python.Replace('\', '/')
   $fresh = if (Test-ConfiguredElsewhere $Sdk) { ' --fresh' } else { '' }
   Invoke-Logged 'sdk-configure' "cmake --preset win-amd64$fresh -DREXGLUE_BUILD_TESTS=OFF `"-DPYTHON_EXECUTABLE=$pythonPath`""
-  Invoke-Logged 'sdk-build' 'cmake --build out/build/win-amd64 --target install'
+  # The game uses RelWithDebInfo, and the engine's own tool only comes in Release.
+  Invoke-Logged 'sdk-build' 'cmake --build out/build/win-amd64 --config Release --target install'
+  Invoke-Logged 'sdk-build-game' 'cmake --build out/build/win-amd64 --config RelWithDebInfo --target install'
 } finally { Pop-Location }
 Invoke-Logged 'sdk-version' "`"$SdkInstall\bin\rexglue.exe`" --version"
 Get-Content -LiteralPath (Join-Path $Reports 'sdk-version.log')
+Set-Content -LiteralPath $installed -Value $from
 Write-Host 'SDK built and installed.' -ForegroundColor Green

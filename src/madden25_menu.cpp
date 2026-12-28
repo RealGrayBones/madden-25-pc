@@ -1,7 +1,9 @@
 #include "madden25_menu.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -9,17 +11,23 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <imgui.h>
 #include <rex/app/app.h>
 #include <rex/gpu/graphics_system.h>
+#include <rex/hid/input_system.h>
 #include <rex/input_keys.h>
 #include <rex/logging/log_category.h>
+#include <rex/platform/perf.h>
 #include <rex/settings_registry.h>
 
+#include "controls_core.h"
 #include "launcher_file.h"
 #include "madden25_discord.h"
+#include "madden25_keys.h"
 #include "menu_view.h"
+#include "performance_view.h"
 
 namespace madden25 {
 namespace {
@@ -28,6 +36,9 @@ class MenuSettings final : public rex::SettingOwner {
  public:
   MenuSettings() : SettingOwner("madden25") {}
   REX_SETTING(bool, show_fps, false, "Show the frame rate in the corner");
+  REX_SETTING(bool, show_details, false, "With show_fps, also show a graph and what holds the frame rate back");
+  REX_SETTING(bool, logo_tag, true, "Adds \"PC PORT\" to the logo of the title screen");
+  REX_SETTING(std::string, button_pictures, "auto", "The buttons that the game shows: auto, xbox, playstation or nintendo");
   REX_SETTING(bool, achievement_sound, true, "Play a sound when an achievement unlocks");
   REX_SETTING(std::filesystem::path, launcher_file, "",
               "The launcher's settings file, where the menu saves the resolution and display mode",
@@ -57,23 +68,6 @@ constexpr std::array kDisplays = {"borderless", "exclusive", "window"};
 constexpr std::array kEdges = {"none", "fxaa", "fxaa_extreme"};
 constexpr std::array kTextures = {"-1", "3", "5"};
 
-// A frame rate needs three settings: how often the game draws, how often it plays a step, and the vertical
-// blanks per second that it waits for. 0 is the game's own choice.
-struct FrameRate {
-  const char* rate;
-  const char* steps;
-  const char* vblanks;
-};
-constexpr std::array<FrameRate, 4> kFrameRates = {{
-    {"30", "0", "0"},
-    {"0", "0", "0"},
-    {"90", "90", "180"},
-    {"120", "120", "240"},
-}};
-
-// As the launcher saves them. Its values for the game are in launcher\Core.cs and must match the ones above.
-constexpr std::array kFrameRateNames = {"30", "60", "90", "120"};
-
 constexpr std::array kDeadzones = {"0", "0.08", "0.15", "0.25"};
 
 std::string Get(std::string_view name) {
@@ -101,13 +95,15 @@ int DeadzoneIndex() {
   return best;
 }
 
-// 60 for a rate that the menu does not have
-int FrameRateIndex() {
-  const double rate = std::strtod(Get("fps.rate").c_str(), nullptr);
-  for (int i = 0; i < static_cast<int>(kFrameRates.size()); ++i)
-    if (std::strtod(kFrameRates[i].rate, nullptr) == rate) return i;
-  // The launcher can set any other number.
-  return -1;
+// 0 is the game's own choice, 60.
+int GetFrameRate() {
+  const int rate = static_cast<int>(std::lround(std::strtod(Get("fps.rate").c_str(), nullptr)));
+  return rate <= 0 ? 60 : rate;
+}
+
+int64_t GetFrameCounter(const char* name) {
+  const auto id = rex::platform::FindCounter(name);
+  return id ? rex::platform::GetSnapshotCounter(*id) : 0;
 }
 
 // Closes itself when the setting goes off.
@@ -118,15 +114,29 @@ class FpsCounter final : public rex::ui::DialogBase {
   bool Draw(ImGuiIO& io) override {
     if (!Own().show_fps.Get()) return false;
     rex::gpu::IGraphicsSystem* graphics = REX_GRAPHICS();
+    const rex::gpu::FrameStats stats = graphics ? graphics->GetFrameStats() : rex::gpu::FrameStats{};
+    if (Own().show_details.Get()) {
+      if (stats.frame_count != last_) {
+        last_ = stats.frame_count;
+        history_.Add({static_cast<int>(GetFrameCounter("frame_time_us")), static_cast<int>(GetFrameCounter("gpu_wait_us"))});
+      }
+      const double rate = std::strtod(Get("fps.rate").c_str(), nullptr);
+      view_.Draw(history_, rate > 0 ? rate : 60, g_font, g_bold);
+      return true;
+    }
     char text[32];
-    const double fps = graphics ? graphics->GetFrameStats().fps : 0.0;
-    std::snprintf(text, sizeof(text), "%.0f FPS", fps);
+    std::snprintf(text, sizeof(text), "%.0f FPS", stats.fps);
     const float size = std::max(16.0f, io.DisplaySize.y / 45);
     ImDrawList* list = ImGui::GetForegroundDrawList();
     list->AddText(g_bold, size, {size * 0.6f + 1, size * 0.4f + 2}, IM_COL32(0, 0, 0, 200), text);
     list->AddText(g_bold, size, {size * 0.6f, size * 0.4f}, IM_COL32(255, 196, 46, 255), text);
     return true;
   }
+
+ private:
+  performance::History history_;
+  performance::View view_;
+  uint64_t last_ = 0;
 };
 
 void UpdateFpsCounter(rex::ui::IUISystem& ui) {
@@ -144,9 +154,19 @@ class Menu final : public rex::ui::DialogBase {
   void OnShow() override {
     view_.Reset();
     problem_.clear();
+    waiting_ = waiting_button_ = -1;
   }
 
   bool Draw(ImGuiIO& io) override {
+    if (view_.ShowsControls()) {
+      DrawControls();
+      // The key that a control waits for must not also move through the menu.
+      if (waiting_ >= 0 || waiting_button_ >= 0)
+        io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+      else
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+      return true;
+    }
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     const menu::State before = Read();
     if (!started_) {
@@ -181,6 +201,142 @@ class Menu final : public rex::ui::DialogBase {
  private:
   static bool HasLauncher() { return !Own().launcher_file.Get().empty(); }
 
+  static std::string GetBindName(size_t control) { return std::string("hid.keybind_") + controls::kControls[control].bind; }
+
+  void DrawControls() {
+    controls::Keys keys;
+    for (size_t i = 0; i < controls::kCount; ++i) keys[i] = Get(GetBindName(i));
+    controls::Buttons buttons = controls::Parse(Get("hid.pad_buttons"));
+    const controls::Brand brand = GetPadBrand();
+    menu::Controls shown;
+    shown.waiting = waiting_;
+    shown.waiting_button = waiting_button_;
+    shown.controller = HasPad();
+    shown.pictures = IndexOf(controls::kPictureChoices, Own().button_pictures.Get(), 0);
+    shown.keyboard = GetBool("hid.mnk_mode");
+    for (size_t i = 0; i < controls::kCount; ++i) {
+      shown.rows.push_back({controls::GetName(i), controls::kControls[i].use, controls::GetKeyText(keys[i]),
+                            controls::HasButton(i) ? controls::GetButtonName(buttons[i], brand) : ""});
+    }
+    const menu::ControlsAction action = view_.DrawControls(shown, problem_);
+    using Kind = menu::ControlsAction;
+    switch (action.kind) {
+      case Kind::kNone:
+        // A click beside the keys gives up.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) waiting_ = waiting_button_ = -1;
+        break;
+      case Kind::kBack:
+        waiting_ = waiting_button_ = -1;
+        break;
+      case Kind::kWait:
+        waiting_ = action.row;
+        waiting_button_ = -1;
+        held_ = GetKeysDown();
+        picked_.clear();
+        return;
+      case Kind::kWaitButton:
+        waiting_button_ = action.row;
+        waiting_ = -1;
+        held_buttons_ = GetButtonsDown();
+        return;
+      case Kind::kResetKeys:
+        waiting_ = waiting_button_ = -1;
+        for (size_t i = 0; i < controls::kCount; ++i) keys[i] = controls::kControls[i].keys;
+        Save(keys, buttons);
+        break;
+      case Kind::kPictures:
+        problem_.clear();
+        Set("madden25.button_pictures", controls::kPictureChoices[static_cast<size_t>(action.row)]);
+        UpdatePadBrand();
+        SaveAll();
+        return;
+      case Kind::kResetButtons:
+        waiting_ = waiting_button_ = -1;
+        Save(keys, controls::GetOwnButtons());
+        break;
+    }
+    if (waiting_button_ >= 0) {
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        waiting_button_ = -1;
+        return;
+      }
+      const std::array<bool, controls::kCount> down = GetButtonsDown();
+      for (size_t i = 0; i < controls::kCount; ++i) {
+        if (down[i] && !held_buttons_[i]) {
+          controls::SetButton(buttons, static_cast<size_t>(std::exchange(waiting_button_, -1)), i);
+          Save(keys, buttons);
+          return;
+        }
+        held_buttons_[i] = down[i];
+      }
+      return;
+    }
+    if (waiting_ < 0) return;
+    const std::vector<std::string> down = GetKeysDown();
+    const auto has = [](const std::vector<std::string>& list, const std::string& key) { return std::ranges::find(list, key) != list.end(); };
+    std::erase_if(held_, [&](const std::string& key) { return !has(down, key); });
+    if (picked_.empty()) {
+      for (const std::string& key : down)
+        if (!has(held_, key)) picked_ = key;
+    } else if (!has(down, picked_)) {
+      // Only once it is let go, so that it does nothing in the menu.
+      const auto control = static_cast<size_t>(std::exchange(waiting_, -1));
+      // Esc gives up, except where it is the usual key.
+      if (picked_ == "Escape" && control != controls::kStart) return;
+      controls::SetKey(keys, control, picked_);
+      Save(keys, buttons);
+    }
+  }
+
+  // The controls whose own button is down on the controller. Reading the controller itself could wait for the game,
+  // and the game for the menu, so this asks for what the game read last.
+  static std::array<bool, controls::kCount> GetButtonsDown() {
+    std::array<bool, controls::kCount> down{};
+    rex::hid::IInputSystem* input = REX_INPUT();
+    if (!input) return down;
+    const uint32_t held = input->GetHeldPadInputs(0);
+    for (size_t i = 0; i < controls::kCount; ++i) {
+      if (!controls::HasButton(i)) continue;
+      const auto source = input->ParseInputSource(controls::kControls[i].pad);
+      down[i] = source && (held >> source->code & 1) != 0;
+    }
+    return down;
+  }
+
+  // The keys and mouse buttons that can be used. The function keys belong to the port, and the left mouse button to
+  // the menu.
+  static std::vector<std::string> GetKeysDown() {
+    std::vector<std::string> down;
+    rex::hid::IInputSystem* input = REX_INPUT();
+    if (!input) return down;
+    using rex::VirtualKey;
+    for (uint16_t code = 8; code < 0xFF; ++code) {
+      const auto key = static_cast<VirtualKey>(code);
+      if ((key >= VirtualKey::kF1 && key <= VirtualKey::kF24) || !input->IsKeyDown(key)) continue;
+      std::string name = input->VirtualKeyToString(key);
+      if (!name.empty() && input->ParseVirtualKey(name) == key) down.push_back(std::move(name));
+    }
+    static constexpr std::pair<ImGuiMouseButton, VirtualKey> kMouse[] = {{ImGuiMouseButton_Right, VirtualKey::kRButton},
+                                                                         {ImGuiMouseButton_Middle, VirtualKey::kMButton},
+                                                                         {3, VirtualKey::kXButton1},
+                                                                         {4, VirtualKey::kXButton2}};
+    for (const auto& [button, key] : kMouse)
+      if (ImGui::IsMouseDown(button)) down.push_back(input->VirtualKeyToString(key));
+    return down;
+  }
+
+  void Save(const controls::Keys& keys, const controls::Buttons& buttons) {
+    problem_.clear();
+    for (size_t i = 0; i < controls::kCount; ++i)
+      if (Get(GetBindName(i)) != keys[i]) Set(GetBindName(i), keys[i]);
+    if (const std::string text = controls::Format(buttons); text != Get("hid.pad_buttons")) Set("hid.pad_buttons", text);
+    SaveAll();
+  }
+
+  void SaveAll() {
+    if (auto saved = rex::app::SaveSettings(); !saved) problem_ = "The settings could not be saved: " + saved.error().message;
+  }
+
   menu::State Read() {
     menu::State state;
     const bool exclusive = GetBool("ui.fullscreen_exclusive");
@@ -197,9 +353,13 @@ class Menu final : public rex::ui::DialogBase {
     const auto edges = g_settings->Find("gpu.xenos.swap_post_effect");
     state.edges = edges ? IndexOf(kEdges, edges_.empty() ? (*edges)->GetText() : edges_, 0) : 0;
     state.textures = IndexOf(kTextures, Get("gpu.anisotropic_override"), 1);
-    state.frame_rate = FrameRateIndex();
+    state.frame_rate = GetFrameRate();
+    if (state.resolution >= 0) {
+      const std::string pick = launcher_file::Get(file_, "recommended");
+      if (!pick.empty()) state.automatic = launcher_file::Get(file_, "automatic") == pick && pick == GetPick(state);
+    }
     state.vsync = GetBool("gpu.host_vsync");
-    state.show_fps = Own().show_fps.Get();
+    state.show_fps = !Own().show_fps.Get() ? 0 : Own().show_details.Get() ? 2 : 1;
     state.vibration = GetBool("hid.vibration");
     state.deadzone = DeadzoneIndex();
     state.keyboard = GetBool("hid.mnk_mode");
@@ -208,6 +368,28 @@ class Menu final : public rex::ui::DialogBase {
     state.achievement_sound = Own().achievement_sound.Get();
     state.discord = HasDiscordApp() ? GetBool("discord.status") : -1;
     return state;
+  }
+
+  // As the launcher saves it: "1440p 60"
+  static std::string GetPick(const menu::State& state) {
+    return std::string(kResolutions[state.resolution]) + " " + std::to_string(state.frame_rate);
+  }
+
+  // Changes the launcher's file. Reads it again first, because the launcher can have saved it since.
+  void SaveForLauncher(std::string_view name, const std::string& value) {
+    if (!HasLauncher()) return;
+    const std::filesystem::path path = Own().launcher_file.Get();
+    file_ = launcher_file::Set(launcher_file::Read(path), std::string(name), value);
+    if (!launcher_file::Write(path, file_)) problem_ = "The choice could not be saved.";
+  }
+
+  // How often the game draws, how often it plays a step, and the vertical blanks per second that it waits for. 0 is the
+  // game's own choice, 60. As in ToGameSettings of launcher\Core.cs. Below 60 the game still plays 60 steps.
+  void SetFrameRate(int rate) {
+    Set("fps.rate", std::to_string(rate == 60 ? 0 : rate));
+    Set("fps.steps", std::to_string(rate > 60 ? rate : 0));
+    Set("gpu.vblank_rate", std::to_string(rate > 60 ? rate * 2 : 0));
+    SaveForLauncher("frame_rate", std::to_string(rate));
   }
 
   void Set(std::string_view name, std::string_view text) {
@@ -219,16 +401,20 @@ class Menu final : public rex::ui::DialogBase {
 
   void SetBool(std::string_view name, bool value) { Set(name, value ? "true" : "false"); }
 
-  void Apply(const menu::State& before, const menu::State& now) {
+  void Apply(const menu::State& before, menu::State now) {
     problem_.clear();
-    if (now.display != before.display || now.resolution != before.resolution) {
-      if (HasLauncher()) {
-        const std::filesystem::path path = Own().launcher_file.Get();
-        // Read again: the launcher can have saved it since.
-        file_ = launcher_file::Set(launcher_file::Read(path), "resolution", kResolutions[now.resolution]);
-        file_ = launcher_file::Set(file_, "display", kDisplays[now.display]);
-        if (!launcher_file::Write(path, file_)) problem_ = "The choice could not be saved.";
+    if (now.automatic != before.automatic) {
+      const std::string pick = launcher_file::Get(file_, "recommended");
+      if (now.automatic == 1) {
+        const size_t space = pick.find(' ');
+        now.resolution = IndexOf(kResolutions, pick.substr(0, space), now.resolution);
+        if (space != std::string::npos) now.frame_rate = std::clamp(std::atoi(pick.c_str() + space), menu::kSlowest, menu::kFastest);
       }
+      SaveForLauncher("automatic", now.automatic == 1 ? pick : "off");
+    }
+    if (now.display != before.display || now.resolution != before.resolution) {
+      if (now.resolution >= 0) SaveForLauncher("resolution", kResolutions[now.resolution]);
+      SaveForLauncher("display", kDisplays[now.display]);
     }
     if (now.display != before.display) {
       SetBool("ui.fullscreen_exclusive", now.display == 1);
@@ -244,27 +430,13 @@ class Menu final : public rex::ui::DialogBase {
       Set("gpu.xenos.swap_post_effect", edges_);
     }
     if (now.textures != before.textures) Set("gpu.anisotropic_override", kTextures[now.textures]);
-    if (now.frame_rate != before.frame_rate) {
-      const FrameRate& choice = kFrameRates[now.frame_rate];
-      Set("fps.rate", choice.rate);
-      Set("fps.steps", choice.steps);
-      Set("gpu.vblank_rate", choice.vblanks);
-      // The launcher shows it too, and passes it on at the next start.
-      if (HasLauncher()) {
-        const std::filesystem::path path = Own().launcher_file.Get();
-        file_ = launcher_file::Set(launcher_file::Read(path), "frame_rate", kFrameRateNames[now.frame_rate]);
-        if (!launcher_file::Write(path, file_)) problem_ = "The choice could not be saved.";
-      }
-    }
+    if (now.frame_rate != before.frame_rate) SetFrameRate(now.frame_rate);
     if (now.vsync != before.vsync) {
       SetBool("gpu.host_vsync", now.vsync != 0);
-      if (HasLauncher()) {
-        const std::filesystem::path path = Own().launcher_file.Get();
-        file_ = launcher_file::Set(launcher_file::Read(path), "vsync", now.vsync != 0 ? "on" : "off");
-        if (!launcher_file::Write(path, file_)) problem_ = "The choice could not be saved.";
-      }
+      SaveForLauncher("vsync", now.vsync != 0 ? "on" : "off");
     }
     if (now.show_fps != before.show_fps) {
+      SetBool("madden25.show_details", now.show_fps == 2);
       SetBool("madden25.show_fps", now.show_fps != 0);
       UpdateFpsCounter(ui_);
     }
@@ -280,9 +452,7 @@ class Menu final : public rex::ui::DialogBase {
     if (now.achievement_sound != before.achievement_sound)
       SetBool("madden25.achievement_sound", now.achievement_sound != 0);
     if (now.discord != before.discord) SetBool("discord.status", now.discord == 1);
-    if (auto saved = rex::app::SaveSettings(); !saved) {
-      problem_ = "The settings could not be saved: " + saved.error().message;
-    }
+    SaveAll();
   }
 
   rex::ui::IUISystem& ui_;
@@ -294,6 +464,11 @@ class Menu final : public rex::ui::DialogBase {
   static inline std::string file_;
   static inline std::string edges_;
   std::string problem_;
+  int waiting_ = -1;                // The control that gets the next key
+  std::vector<std::string> held_;   // Keys that were down before, such as the one that chose the control
+  std::string picked_;
+  int waiting_button_ = -1;         // The control that gets the next button of the controller
+  std::array<bool, controls::kCount> held_buttons_{};
 };
 
 std::unique_ptr<rex::ui::IDialog> CreateMenu(rex::ui::IUISystem& ui) {
@@ -306,40 +481,12 @@ constexpr rex::ui::OverlayConfig kOverlays[] = {
 
 }  // namespace
 
-// The keys of the official PC versions (Madden NFL 19 and later), as far as this game has the same
-// controls. The player's own choice in settings.toml wins.
-constexpr std::pair<const char*, const char*> kKeys[] = {
-    {"a", "Space,Return"},             // Snap, and the main choice in a menu
-    {"b", "E,Backspace"},              // The first receiver keys: E, Q, R and F
-    {"x", "Q"},
-    {"y", "R"},
-    {"right_shoulder", "F"},
-    {"left_shoulder", "C"},
-    {"right_trigger", "Shift"},        // Sprint
-    {"left_trigger", "Control"},       // Strafe
-    {"start", "Escape"},
-    {"back", "T,Tab"},                 // Time-out
-    {"lstick_press", "Z"},
-    {"rstick_press", "X"},             // Throw the ball away
-    {"lstick_up", "Up"},               // Move
-    {"lstick_down", "Down"},
-    {"lstick_left", "Left"},
-    {"lstick_right", "Right"},
-    {"rstick_up", "W"},                // Moves such as truck and juke
-    {"rstick_down", "S"},
-    {"rstick_left", "A"},
-    {"rstick_right", "D"},
-    {"dpad_up", "I"},
-    {"dpad_down", "K"},
-    {"dpad_left", "J"},
-    {"dpad_right", "L"},
-};
-
 rex::Result<void> RegisterMenuSettings(rex::SettingsRegistry& settings) {
   g_settings = &settings;
-  for (const auto& [button, keys] : kKeys) {
-    const std::string name = std::string("hid.keybind_") + button;
-    if (auto result = settings.SetText(rex::SettingLayer::kTitle, name, keys); !result) return result;
+  // The player's own choice in settings.toml wins.
+  for (const controls::Control& control : controls::kControls) {
+    const std::string name = std::string("hid.keybind_") + control.bind;
+    if (auto result = settings.SetText(rex::SettingLayer::kTitle, name, control.keys); !result) return result;
   }
   // On, because the controller keeps working and the game shows the buttons of what the player uses.
   if (auto result = settings.SetText(rex::SettingLayer::kTitle, "hid.mnk_mode", "true"); !result) return result;

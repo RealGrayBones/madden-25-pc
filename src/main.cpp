@@ -11,6 +11,7 @@
 #include "madden25_menu.h"
 #include "madden25_replay.h"
 #include "madden25_status.h"
+#include "madden25_textures.h"
 
 class Madden25App : public rex::app::TitleApp {
  public:
@@ -25,6 +26,7 @@ class Madden25App : public rex::app::TitleApp {
     if (auto result = madden25::RegisterStatusSettings(settings); !result) return result;
     if (auto result = madden25::RegisterFreezeSettings(settings); !result) return result;
     if (auto result = madden25::RegisterFpsSettings(settings); !result) return result;
+    if (auto result = madden25::RegisterTextureSettings(settings); !result) return result;
     return madden25::RegisterReplaySettings(settings);
   }
 
@@ -36,6 +38,8 @@ class Madden25App : public rex::app::TitleApp {
 
   rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime& title) override {
     madden25::DumpStatusTexts(title);
+    // Before the key icons, which begin to look at the textures.
+    madden25::StartTextures();
     if (settings_) madden25::StartKeyIcons(*settings_);
     if (settings_) madden25::StartAchievementSound(title, *settings_);
     madden25::StartFreezeReport();

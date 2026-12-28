@@ -9,6 +9,8 @@ param(
   [string]$Set = '',
   # The launcher passes this. The F1 menu then saves the resolution and display mode in launcher.json.
   [switch]$Launcher,
+  # Saves the textures that the game shows as .dds files in mods\saved-textures. They are the game's, so never share them.
+  [switch]$SaveTextures,
   [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Record = '',
   [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Play = ''
 )
@@ -66,6 +68,9 @@ $arguments = @(
 ) + $replay
 if (Test-Path -LiteralPath (Join-Path $Metadata 'achievements.toml')) { $arguments += "--title.metadata_root=`"$Metadata`"" }
 if ($Launcher) { $arguments += "--madden25.launcher_file=`"$(Join-Path $Root 'launcher.json')`"" }
+# Texture packs of the player, each in a folder of its own.
+if (Test-Path -LiteralPath (Join-Path $Root 'mods\textures')) { $arguments += "--textures.folder=`"$(Join-Path $Root 'mods\textures')`"" }
+if ($SaveTextures) { $arguments += "--textures.save=`"$(Join-Path $Root 'mods\saved-textures')`"" }
 if ($Trace) {
   # Records every kernel, system and file call. Slow, so frame times are not valid.
   foreach ($category in 'kernel', 'system', 'filesystem', 'xam', 'cpu') { $arguments += "--log.categories.$category=trace" }

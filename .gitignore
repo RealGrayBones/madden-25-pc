@@ -12,6 +12,7 @@
 /generated/
 /metadata/
 /user/
+/mods/
 
 # Local builds, the SDK checkout and logs
 /sdk/

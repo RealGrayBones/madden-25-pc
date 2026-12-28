@@ -50,6 +50,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - [Updating](#updating)
 - [Settings](#settings)
 - [Controls](#controls)
+- [Mods](#mods)
 - [Discord Rich Presence & Achievements](#discord-rich-presence--achievements)
 - [Community](#community)
 - [FAQ](#faq)
@@ -66,12 +67,14 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - Borderless, fullscreen or a window
 - VSync
 - Smooth edges and sharper textures
-- An FPS counter
+- An FPS counter, with a graph and what holds the frame rate back
 
 ### Keyboard and controller
 
 - Play with a keyboard or a controller, and switch at any time
-- The game shows your keyboard keys instead of the Xbox buttons when you use the keyboard
+- The game shows your keyboard keys instead of the Xbox buttons when you use the keyboard, also in the manual
+- The game can show Xbox, PlayStation or Switch buttons. **Auto** picks them by your controller
+- Change any key or controller button in the F1 menu
 - Keyboard controls close to the official PC versions of Madden
 - Vibration and stick deadzone settings
 
@@ -82,6 +85,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - Picks the settings for your graphics card and monitor, or lets you choose
 - Backs up your saves after every game, and can restore, share and import them
 - Repairs the installation and frees up space
+- Texture packs for uniforms, helmets, fields and logos
 - Works with a mouse, a keyboard or a controller
 - **Report a problem** puts your logs into one zip for GitHub
 - A button for the project's Discord server
@@ -105,10 +109,12 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | 30/60 FPS | Works | 60 is the normal choice |
 | Above 60 FPS | Experimental | 90 and 120 are the most tested |
 | VSync | Works | |
-| Keyboard | Works | A few button pictures do not change to keys yet in certain menus |
+| Keyboard | Works | |
+| PlayStation & Switch buttons | New | Not tested with a real PlayStation controller yet |
+| Mods | Work in progress | Only texture packs work right now, with pictures of the original size |
 | Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 |
 | Discord Rich Presence | Works | |
-| Custom Controller Mapping | Planned | |
+| Custom key and button mapping | New | In the F1 menu |
 | Recomp Launcher Support | In Progress | Currently waiting on Recomp Launcher to approve the project |
 | Ready-made engine download | Works | New in 0.2.2. The first setup no longer builds the engine |
 | Online play | TBD | H2H is very unlikely |
@@ -165,7 +171,7 @@ folder, replace the files and run `Setup.cmd` again.
 
 ## Settings
 
-The launcher has the main settings. Press **F1** in the game for the rest.
+The launcher has the main settings. Press **F1** in the game for the same ones and more.
 
 | Preset | Resolution | Frame rate |
 |---|---|---|
@@ -177,6 +183,7 @@ The launcher has the main settings. Press **F1** in the game for the rest.
   slower and only looks a bit sharper.
 - Resolution and smooth edges need a restart. The F1 menu has a button for it.
 - The F1 menu does not pause the game, so pause first. Use the mouse, or Tab, the arrow keys and Space.
+- The mouse hides while you play with a controller. Move it, or open the F1 menu, and it comes back.
 - Turn VSync off to go above the refresh rate of your monitor. The picture can tear then.
 - If something looks wrong, go back to 720p, 1080p or 1440p at 60 FPS.
 
@@ -200,10 +207,18 @@ A controller works right away. So does the keyboard:
 | Esc | Start | | T or Tab | Back |
 | I J K L | D-pad | | Z, X | Press the left stick, right stick |
 
-- To change a key, press **F4** and look for the settings that start with `hid.keybind`.
-- A button that is set to two keys keeps its Xbox picture. So do the D-pad arrows.
+- To change a key or a controller button, press **F1** and then **Change** next to **Keys and buttons**. Click a row, then press the new key or button.
+- **Button pictures** on the same page picks Xbox, PlayStation or Switch buttons. Some adapters make every controller look like an Xbox one, so choose it by hand then.
+- A button that needs two keys at once keeps its controller picture.
 - To turn the keyboard off, use **Play with keyboard** in the F1 menu.
 - Pressing Shift five times quickly can open the Sticky Keys question in Windows. You can turn that off there.
+
+## Mods
+
+The **Mods** page of the launcher installs texture packs and turns them on and off. The [modding guide](MODDING.md) shows how
+to make your own. This is a work in progress, and only texture packs work right now.
+
+Find and share packs in the mod sharing channel on the [Discord server](https://discord.gg/C85HmfAYMU).
 
 ## Discord Rich Presence & Achievements
 

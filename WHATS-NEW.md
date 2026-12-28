@@ -1,3 +1,38 @@
+# Version 0.3.0-beta.2
+
+This version adds texture packs, lets you change your keys and buttons, and shows the right buttons for your controller.
+
+## New
+
+- **Texture packs**: the new Mods page in the launcher installs packs and turns them on and off. It is a work in progress, and only texture packs work right now.
+- **Mod sharing**: find and share packs in the mod sharing channel on our Discord.
+- **Modding guide**: shows how to make your own texture pack.
+- **Keys and buttons**: press F1 to change any key or controller button. Click a row and press the new one.
+- **PlayStation and Switch buttons**: the game can show the buttons of your controller.
+- **Keyboard keys in the game manual** and in the instant replay.
+- **FPS details**: a graph and what holds your frame rate back. Set Show FPS to Details in F1.
+- **Build progress**: the first setup shows a bar, a percentage and about how long it still takes.
+- **PC Port logo** on the title screen and in the launcher.
+
+## Changed
+
+- The F1 menu has the same picture settings as the launcher now, with graphics presets and any frame rate from 30 to 240.
+- The mouse hides while you play with a controller, except in the F1 menu.
+- The launcher shows you the settings before your first game and again after each update.
+- Small updates build much faster.
+- New effects should cause shorter freezes in your first game.
+
+## Fixed
+
+- Letters in player names no longer flicker.
+- The brick wall in the Lions' stadium and the uniforms that flickered black should be fixed too. Tell us if you still see it.
+
+## Known problems
+
+- The Mods page only takes texture packs. Other kinds of mods do not work yet.
+- PlayStation buttons have not been tested with a real PlayStation controller yet.
+- Nobody has reported a test on an AMD or Intel graphics card yet.
+
 # Version 0.3.0-beta.1
 
 This version gives the launcher a new look based on the Madden 25 menus. You can now manage your saves in it, and it picks the graphics settings for you.

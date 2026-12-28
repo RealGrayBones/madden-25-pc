@@ -115,7 +115,7 @@ namespace Madden25
         // Follows the graphics card and the monitor until the player picks something else.
         public bool Automatic;
         // The player has seen the settings, or played before there was this question.
-        public bool Looked;
+        public bool Looked;  // The player started the game from the settings page in this version.
 
         public void PickAutomatic()
         {
@@ -173,7 +173,6 @@ namespace Madden25
                 settings.Seen = Updater.CurrentText;
                 settings.PickAutomatic();
             }
-            else settings.Looked = File.Exists(Project.GameExe);
             try
             {
                 Dictionary<string, object> saved =
@@ -188,7 +187,7 @@ namespace Madden25
                     settings.FrameRate = Convert.ToString(value);
                 // Has what was picked then. Something else in the file means that the player changed it, in F1 or by hand.
                 if (saved.TryGetValue("automatic", out value) && Convert.ToString(value) == settings.Resolution + " " + settings.FrameRate) settings.PickAutomatic();
-                if (saved.TryGetValue("looked", out value)) settings.Looked = Convert.ToString(value) == "yes";
+                if (saved.TryGetValue("looked", out value)) settings.Looked = Convert.ToString(value) == Updater.CurrentText;
                 if (saved.TryGetValue("vsync", out value)) settings.VSync = Convert.ToString(value) != "off";
                 if (saved.TryGetValue("updates", out value)) settings.Beta = Convert.ToString(value) == "beta";
                 if (saved.TryGetValue("auto_update", out value)) settings.AutoUpdate = Convert.ToString(value) == "yes";
@@ -216,7 +215,10 @@ namespace Madden25
             values["frame_rate"] = FrameRate;
             values["vsync"] = VSync ? "on" : "off";
             values["automatic"] = Automatic ? Resolution + " " + FrameRate : "off";
-            values["looked"] = Looked ? "yes" : "no";
+            // What Automatic would pick, for the F1 menu.
+            int fits = Hardware.Preset(MonitorHeight());
+            values["recommended"] = PresetResolutions[fits] + " " + PresetRates[fits];
+            values["looked"] = Looked ? Updater.CurrentText : "no";
             values["iso"] = Iso;
             values["updates"] = Beta ? "beta" : "normal";
             values["auto_update"] = AutoUpdate ? "yes" : "no";
@@ -237,7 +239,7 @@ namespace Madden25
                 display += ",ui.resolution=1920x1080,ui.video_mode_width=1280,ui.video_mode_height=720";
             if (Display == "window")
                 display = "ui.fullscreen=false," + (Resolution == "720p" ? "ui.window_width=1280,ui.window_height=720" : "ui.window_width=1920,ui.window_height=1080");
-            // Pictures drawn, steps of the game and vertical blanks per second, as in kFrameRates of
+            // Pictures drawn, steps of the game and vertical blanks per second, as in SetFrameRate of
             // src\madden25_menu.cpp. 0 is the game's own choice, 60.
             int wanted = int.Parse(FrameRate);
             string rate = "fps.rate=0,fps.steps=0,gpu.vblank_rate=0";
@@ -492,9 +494,11 @@ namespace Madden25
         readonly Process process;
         readonly StringBuilder errors = new StringBuilder();
 
-        Job(JobKind kind, string arguments)
+        Job(JobKind kind, string arguments, BuildProgress progress)
         {
             Kind = kind;
+            Progress = progress;
+            if (progress != null) progress.Look(Started, Started);
             process = new Process();
             ProcessStartInfo info = process.StartInfo;
             info.FileName = Path.Combine(Path.Combine(Path.Combine(Path.Combine(
@@ -519,12 +523,13 @@ namespace Madden25
         {
             Directory.CreateDirectory(Project.Reports);
             File.WriteAllText(ProgressFile, "Starting...");
-            return new Job(JobKind.Update, "-File \"" + Project.At("tools", "update.ps1") + "\"" + (getTools ? " -AcceptLicense" : ""));
+            BuildProgress progress = new BuildProgress(Project.Reports, getTools, !File.Exists(Project.GameExe), Environment.ProcessorCount);
+            return new Job(JobKind.Update, "-File \"" + Project.At("tools", "update.ps1") + "\"" + (getTools ? " -AcceptLicense" : ""), progress);
         }
 
-        public static Job StartGame(Settings settings)
+        public static Job StartGame(Settings settings, bool saveTextures)
         {
-            return new Job(JobKind.Game, "-File \"" + Project.At("tools", "4-boot.ps1") + "\" -Launcher -Set \"" + settings.ToGameSettings() + "\"");
+            return new Job(JobKind.Game, "-File \"" + Project.At("tools", "4-boot.ps1") + "\" -Launcher" + (saveTextures ? " -SaveTextures" : "") + " -Set \"" + settings.ToGameSettings() + "\"", null);
         }
 
         public bool HasExited { get { return process.HasExited; } }
@@ -540,14 +545,8 @@ namespace Madden25
             }
         }
 
-        public string Progress
-        {
-            get
-            {
-                try { return File.ReadAllText(ProgressFile).Trim(); }
-                catch (IOException) { return "Working..."; }
-            }
-        }
+        // Only for a build. Reads files, so not for every frame.
+        public readonly BuildProgress Progress;
 
         // The game's exit code when the player chose to restart in the F1 menu. The same as in src\madden25_menu.h.
         const string Restart = "Exit code 75 ";
@@ -579,7 +578,7 @@ namespace Madden25
     {
         public static void Create(string target)
         {
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Madden 25.lnk");
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Madden 25 PC.lnk");
             Type type = Type.GetTypeFromProgID("WScript.Shell");
             object shell = Activator.CreateInstance(type);
             object link = type.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { path });

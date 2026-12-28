@@ -4,9 +4,8 @@
 param([switch]$AcceptLicense)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
-$progress = Join-Path $Reports 'update-progress.txt'
-function Show-Step([double]$Part, [string]$Text) {
-  Set-Content -LiteralPath $progress -Value $Text
+function Show-Step([double]$Part, [string]$Text, [string]$Phase, [double]$Done = 0) {
+  Show-Phase $Phase $Text $Done
   # RecompLauncher reads these lines.
   if ($env:RECOMPLAUNCHER) { [Console]::Out.WriteLine(('progress {0} {1}' -f $Part.ToString([cultureinfo]::InvariantCulture), $Text)) }
 }
@@ -47,7 +46,7 @@ function Get-ReadyEngine {
   }
 }
 if (-not $HasReadyEngine -and -not (Test-Path -LiteralPath (Join-Path $Sdk '.git'))) {
-  Show-Step 0.01 'Getting the engine...'
+  Show-Step 0.01 'Getting the engine...' 'tools'
   $problem = Get-ReadyEngine
   . (Join-Path $PSScriptRoot 'common.ps1')
   if (-not $HasReadyEngine -and -not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue)) {
@@ -57,7 +56,7 @@ if (-not $HasReadyEngine -and -not (Test-Path -LiteralPath (Join-Path $Sdk '.git
 
 $getTools = $AcceptLicense -and -not (Test-Tools)
 if (($getTools -or -not $HasReadyEngine) -and -not (Test-Path $Python)) {
-  Show-Step 0.01 'Getting Python for the build...'
+  Show-Step 0.01 'Getting Python for the build...' 'tools'
   & (Join-Path $PSScriptRoot '0-get-python.ps1')
 }
 if ($getTools) {
@@ -67,14 +66,17 @@ if ($getTools) {
   $pack = Join-Path $Root 'toolchain\madden25-build-tools-1.tar.xz'
   if (Test-Path -LiteralPath $pack) { $arguments += '--pack', $pack }
   & $Python $arguments | ForEach-Object {
-    if ($_ -match '^progress ([0-9.]+) (.*)$') { Show-Step (0.02 + 0.45 * [double]::Parse($Matches[1], [cultureinfo]::InvariantCulture)) $Matches[2] }
+    if ($_ -match '^progress ([0-9.]+) (.*)$') {
+      $text, $done = $Matches[2], [double]::Parse($Matches[1], [cultureinfo]::InvariantCulture)
+      Show-Step (0.02 + 0.45 * $done) $text 'tools' $done
+    }
     else { $said += $_ }
   }
   if ($LASTEXITCODE -ne 0) { throw ($said -join "`n") }
 }
 if (-not $HasReadyEngine) {
-  Show-Step 0.05 'Step 1 of 2: building the engine...'
+  Show-Step 0.05 'Building the engine...' 'engine'
   & (Join-Path $PSScriptRoot '2-build-sdk.ps1')
 }
-Show-Step 0.5 $(if ($HasReadyEngine) { 'Building the game...' } else { 'Step 2 of 2: building the game...' })
+Show-Step 0.5 'Building the game...' 'code'
 & (Join-Path $PSScriptRoot '3-build-game.ps1')

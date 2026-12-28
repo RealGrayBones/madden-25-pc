@@ -150,3 +150,38 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Tests:** the setting, the F1 menu and the launcher on Linux, a syntax check for Windows. Not tested on a
   slow monitor with Direct3D 12 yet.
 - **Files:** `include/rex/gpu/graphics_system.h`, `src/gpu/xenos/xenos_graphics_driver_base.*`, `src/gpu/xenos/host/presenter.*`
+
+## 12. Other buttons on the controller
+- **Why:** players want to choose the buttons, and the SDK can only do that for the keyboard.
+- **Change:** `hid.pad_buttons`, such as `PadA=PadB,PadB=PadA`, swaps buttons and triggers of the controllers. The
+  keyboard does not follow it. `GetHeldPadInputs` tells a menu which buttons are down on the controller itself. It takes no
+  lock, because a game thread can hold the one of the input while it waits for the UI thread.
+- **Tests:** three new unit tests. All 115 input tests pass on Linux.
+- **Files:** `src/hid/pad_buttons.h` (new), `src/hid/input_system.cpp`, `include/rex/hid/input_system.h`
+
+## 13. New pipelines are made side by side
+- **Why:** with `gpu.xenos.async_shader_compilation=false`, which the game needs, the SDK made each pipeline on the graphics
+  thread, one after the other. The first match on a new PC stopped for 5.0 and 6.9 s with 121 of them.
+- **Change:** the creation threads make them while the graphics thread goes on recording. The end of the submission waits for
+  them, so no draw is left out. The log says how much work it was and how long it waited.
+- **Tests:** a syntax check for Windows only. Not measured yet.
+- **Files:** `src/gpu/xenos/d3d12/pipeline_cache.*`, `src/gpu/xenos/d3d12/command_processor.cpp`
+
+## 14. A check for textures that missed a write
+- **Why:** a letter of a player's name is sometimes wrong. The game writes its letters into small linear textures with the processor.
+  An old copy on the graphics card was one possible cause.
+- **Change:** the texture cache keeps a copy of up to 16 linear 8_8_8_8 textures of at most 256 KB, and compares them with guest memory
+  every 16 frames. One that differs without being marked as changed is logged and loaded again.
+- **Tests:** a unit test with a write that the watch does not see. The normal path had no old copy in 174,634 loads on Linux, with three
+  threads writing. In the game the message never came, so this did not fix the letters. Patch 15 did.
+- **Files:** `src/gpu/xenos/pipeline/texture/cache.*`, `src/gpu/xenos/shared_memory.*`, `tests/unit/gpu/texture_cache_test.cpp`
+
+## 15. Texture numbers are marked as different between draws
+- **Symptom:** a letter of a player's name flickers. It shows what another sheet of letters has at the same place.
+- **Evidence:** in a clip, the good "V" is at (127, 200) of one sheet and the broken one at (129, 198) of another. In 120 recorded frames the game
+  sent every letter with the right sheet, and no command changed after it was read. The engine's steps for it were read and are right.
+- **Possible cause:** with bindless resources a shader finds its texture by a number, and the bytecode says that the number is the same for everything
+  that runs together. When a GPU runs small draws that follow each other together, one can get the texture of the other.
+- **Change:** the texture and sampler numbers have the mark of `NonUniformResourceIndex`. Direct3D 12 only. A unit test checks the bytecode.
+- **Result:** the letters were wrong in 41 % of the frames of a clip before, and right in every clip and match since, on one PC (RTX 5070 Ti).
+- **Files:** `src/gpu/xenos/format/dxbc.h`, `src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp`, `tests/unit/gpu/dxbc_operand_test.cpp`

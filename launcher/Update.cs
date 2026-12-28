@@ -30,7 +30,7 @@ namespace Madden25
         // What belongs to the player or is made on this PC. A release never has these.
         static readonly string[] Kept =
         {
-            "backup", "generated", "metadata", "out", "recordings", "reports", "sdk", "toolchain", "user",
+            "backup", "generated", "metadata", "mods", "out", "recordings", "reports", "sdk", "toolchain", "user",
             "launcher.json", "madden25_manifest.toml", "background.image", "background.image.old", "notes.md"
         };
 

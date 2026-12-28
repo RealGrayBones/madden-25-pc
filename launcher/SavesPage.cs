@@ -43,9 +43,28 @@ namespace Madden25
     class DetailCard : Sheet
     {
         readonly string picture;
+        string own;
         Bitmap drawn;
         public string Head = "", Body = "";
         public DetailCard(string picture) { this.picture = picture; }
+
+        // Another picture from a file, or null for the usual one.
+        public void Show(string file)
+        {
+            if (own == file) return;
+            if (file != null)
+            {
+                Bitmap test = null;
+                try { test = Art.Read(File.ReadAllBytes(file)); }
+                catch (IOException) { }
+                if (test == null) file = null; else test.Dispose();
+                if (own == file) return;
+            }
+            own = file;
+            if (drawn != null) drawn.Dispose();
+            drawn = null;
+        }
+
         protected override void Dispose(bool disposing) { if (disposing && drawn != null) drawn.Dispose(); base.Dispose(disposing); }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -53,7 +72,7 @@ namespace Madden25
             if (drawn == null || drawn.Size != ClientSize)
             {
                 if (drawn != null) drawn.Dispose();
-                drawn = Art.Tile(picture, ClientSize, new PointF(.6f, .3f));
+                drawn = Art.Tile(own ?? picture, ClientSize, new PointF(.6f, .3f));
             }
             g.DrawImage(drawn, ClientRectangle, ClientRectangle, GraphicsUnit.Pixel);
             Theme.Smooth(g);
@@ -249,7 +268,7 @@ namespace Madden25
             });
         }
 
-        bool Sure(string question) { return MessageBox.Show(this, question, "Madden 25", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes; }
+        bool Sure(string question) { return MessageBox.Show(this, question, "Madden 25 PC", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes; }
 
         void BackUpNow()
         {
@@ -334,7 +353,8 @@ namespace Madden25
         void FillSpace()
         {
             while (spacePage.Controls.Count > 0) spacePage.Controls[0].Dispose();
-            const float gap = Tile.Space * 2, high = 97;
+            const float gap = Tile.Space * 2;
+            float high = leftovers == null || leftovers.Count < 5 ? 97 : (430 - (leftovers.Count - 1) * gap) / leftovers.Count;
             if (leftovers == null)
             {
                 Requirement wait = new Requirement();
@@ -396,7 +416,7 @@ namespace Madden25
                 foreach (string folder in new string[] { Project.At("out", "build"), Project.At("generated"), toolsToo ? Project.At("toolchain", "build") : "" })
                     if (folder != "" && Directory.Exists(folder)) Directory.Delete(folder, true);
                 // Without these, the next build makes the game's code again too.
-                foreach (string file in new string[] { Project.At("out", "built-from.txt"), Project.At("out", "configured-for.txt"), Project.At("reports", "codegen-tool.txt") })
+                foreach (string file in new string[] { Project.At("out", "built-from.txt"), Project.At("out", "configured-for.txt"), Project.At("out", "decoded-from.txt") })
                     if (File.Exists(file)) File.Delete(file);
                 return null;
             }, delegate(object nothing, Exception error)

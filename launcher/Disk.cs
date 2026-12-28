@@ -22,6 +22,7 @@ namespace Madden25
             Add(all, "Old logs", "From before your last 10 games, and old reports.", OldLogs);
             Add(all, "Build leftovers", "The game still runs. The next update takes a few minutes longer.", BuildFiles);
             Add(all, "Build tools", "The game still runs. The next update downloads them again, about 450 MB.", delegate { return FilesIn(Project.At("toolchain"), null); });
+            if (Directory.Exists(Mods.SavedFolder)) Add(all, "Saved textures", "The game's own, for making packs. Your texture packs stay.", delegate { return FilesIn(Mods.SavedFolder, null); });
             Add(all, "Older launcher files", "Copies from before each update. Your saves' backups stay.", OldVersions);
             foreach (Leftover one in all)
                 foreach (string file in one.Find()) one.Size += SizeOf(file);

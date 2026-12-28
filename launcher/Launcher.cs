@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Madden 25 launcher")]
+[assembly: AssemblyTitle("Madden 25 PC")]
 [assembly: AssemblyProduct("Madden 25 PC port (unofficial)")]
 [assembly: AssemblyVersion("0.3.0.0")]
 
@@ -67,7 +67,7 @@ namespace Madden25
             if (!File.Exists(Project.At("Setup.cmd")))
             {
                 MessageBox.Show("Setup.cmd is missing from this folder, so the launcher cannot update itself. Get it from the project's page on GitHub and put it back.",
-                                "Madden 25", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                "Madden 25 PC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             if (File.Exists(SourceStamp)) return File.ReadAllText(SourceStamp) != Project.HashLauncher();
@@ -78,18 +78,18 @@ namespace Madden25
         }
     }
 
-    enum Page { Home, Saves, Settings, Files, News, Space }
+    enum Page { Home, Saves, Mods, Settings, Files, News, Space }
 
     partial class LauncherForm : Form
     {
         const string DiscordPage = "https://discord.gg/C85HmfAYMU";
         // The pages with a tab, in the order of the tabs.
-        static readonly Page[] Tabbed = { Page.Home, Page.Saves, Page.Settings, Page.Files };
+        static readonly Page[] Tabbed = { Page.Home, Page.Saves, Page.Mods, Page.Settings, Page.Files };
         readonly string self;
         Settings settings;
         bool loading, closeAfterGame;
         readonly List<Choice> choices = new List<Choice>();
-        readonly TabBar tabs = new TabBar(new string[] { "Home", "Saves", "Settings", "Game files" });
+        readonly TabBar tabs = new TabBar(new string[] { "Home", "Saves", "Mods", "Settings", "Game files" });
         readonly Tile play = new Tile("play", .5f, .12f), saveTile = new Tile("saves", .5f, .5f), options = new Tile("#gears", 0, 0),
                       files = new Tile("#page", 0, 0), updates = new Tile("#news", 0, 0), discord = new Tile("#chat", 0, 0);
         readonly Tile isoTile = new Tile("#disc", 0, 0), logs = new Tile("logs", .5f, .5f), report = new Tile("report", .5f, .5f), repair = new Tile("#wrench", 0, 0), space = new Tile("#drive", 0, 0);
@@ -129,7 +129,7 @@ namespace Madden25
             float fits = Math.Min(screen.Width / (float)Art.Width, screen.Height / (float)Art.Height);
             using (Graphics g = CreateGraphics()) Theme.Scale = Math.Max(.6f, Math.Min(fits, Math.Max(1f, g.DpiX / 96f)));
             settings = Settings.Load();
-            Text = "Madden 25";
+            Text = "Madden 25 PC";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.None;
@@ -141,7 +141,7 @@ namespace Madden25
             Theme.Backdrop = Art.Draw(ClientSize.Width, ClientSize.Height);
             Build();
             MouseDown += Drag;
-            Activated += delegate { activated = Environment.TickCount; if (job == null && !checking) Recheck(); };
+            Activated += delegate { activated = Environment.TickCount; if (job == null && !checking) Recheck(); LookAgain(); };
             FormClosing += OnClosing;
             timer.Interval = 100;
             timer.Tick += OnTick;
@@ -270,6 +270,13 @@ namespace Madden25
 
         static readonly string[] Graphics = { "Automatic", "Low", "Medium", "High", "Custom" };
         static readonly string[] OffOn = { "Off", "On" };
+        // The player may have changed the folders in another window.
+        void LookAgain()
+        {
+            if (page == Page.Mods && !modsBusy) LoadMods();
+            if (page == Page.Saves && !savesBusy) LoadSaves();
+        }
+
         static readonly string[] FrameRates = { "30", "60", "90", "120", "Other" };
 
         bool HasOwnRate { get { return Array.IndexOf(Settings.FrameRates, settings.FrameRate) < 0; } }
@@ -388,14 +395,14 @@ namespace Madden25
                 Controls.Add(caption);
             }
 
-            foreach (Sheet sheet in new Sheet[] { home, setup, savesPage, spacePage })
+            foreach (Sheet sheet in new Sheet[] { home, setup, savesPage, modsPage, spacePage })
                 Place(sheet, Art.Left - Tile.Space, Art.Top - Tile.Space, w + gap, h + gap);
             foreach (Sheet sheet in new Sheet[] { settingsPage, news })
             {
                 sheet.Dark = true;
                 Place(sheet, Art.Left, Art.Top, w, h);
             }
-            foreach (Sheet sheet in new Sheet[] { home, setup, savesPage, spacePage, settingsPage, news })
+            foreach (Sheet sheet in new Sheet[] { home, setup, savesPage, modsPage, spacePage, settingsPage, news })
             {
                 sheet.Visible = sheet == home;
                 Controls.Add(sheet);
@@ -427,6 +434,7 @@ namespace Madden25
             });
             AddTile(setup, report, "Report a problem", "Puts your logs into one zip", half + gap, low, half, tall, MakeReport);
             BuildSaves();
+            BuildMods();
             ShowUpdateTile();
 
             AddChoices("Graphics", 0, Graphics, delegate(int i)
@@ -497,7 +505,7 @@ namespace Madden25
         }
 
         // The other pages do not show the status, so it is at the bottom there.
-        void ShowFoot() { foot.Text = page != Page.Home ? status.Text : Pad.InUse ? "LB and RB change the page" : "Q and E change the page"; }
+        void ShowFoot() { foot.Text = page != Page.Home ? status.Text.Replace("\n", " ") : Pad.InUse ? "LB and RB change the page" : "Q and E change the page"; }
 
         // Shows the buttons of what the player used last.
         void Uses(bool controller)
@@ -511,19 +519,18 @@ namespace Madden25
 
         Sheet SheetOf(Page which)
         {
-            return which == Page.Saves ? savesPage : which == Page.Settings ? settingsPage : which == Page.Files ? setup : which == Page.News ? news : which == Page.Space ? spacePage : home;
+            return which == Page.Saves ? savesPage : which == Page.Mods ? modsPage : which == Page.Settings ? settingsPage : which == Page.Files ? setup : which == Page.News ? news : which == Page.Space ? spacePage : home;
         }
 
         void Go(Page wanted)
         {
+            if (wanted == Page.Mods) LoadMods();
             if (wanted == Page.Saves && page != Page.Saves)
             {
                 showsBackups = false;
                 firstRow = chosenRow = 0;
                 LoadSaves();
             }
-            // Going on to another page counts as having seen the settings.
-            if (page == Page.Settings && wanted != Page.Settings && !settings.Looked) { settings.Looked = true; Guard(settings.Save); }
             page = wanted;
             Tile.Mouse = MousePosition;
             ShowState();
@@ -536,6 +543,7 @@ namespace Madden25
             if (Form.ActiveForm != this) return;
             if (page == Page.Home && lastTile != null && lastTile.Enabled) { lastTile.Focus(); return; }
             if (page == Page.News && news.Controls.Count > 2) { news.Controls[2].Focus(); return; }
+            if (page == Page.Mods) { FocusMods(); return; }
             List<Control> all = new List<Control>();
             Collect(SheetOf(page), all);
             // The rows of the files stand above the tiles.
@@ -581,7 +589,7 @@ namespace Madden25
                 else if (at is Choice && at.Enabled) ((Choice)at).PerformClick();
                 else if (at is Tick && at.Enabled) ((Tick)at).Checked = !((Tick)at).Checked;
             }
-            else if (!ScrollNews(at, key) && !ScrollRows(at, key)) MoveFocus(at, key);
+            else if (!ScrollNews(at, key) && !ScrollRows(at, key) && !packList.Takes(at, key)) MoveFocus(at, key);
             return true;
         }
 
@@ -654,7 +662,7 @@ namespace Madden25
 
         void Problem(string text)
         {
-            MessageBox.Show(this, text, "Madden 25", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, text, "Madden 25 PC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         void Guard(MethodInvoker action)
@@ -727,7 +735,7 @@ namespace Madden25
             bool ready = IsUsable(iso) && !NeedsTools;
             bool first = !File.Exists(Project.GameExe);
             if (page == Page.Files) FillSetup();
-            foreach (Sheet sheet in new Sheet[] { home, setup, savesPage, spacePage, settingsPage, news })
+            foreach (Sheet sheet in new Sheet[] { home, setup, savesPage, modsPage, spacePage, settingsPage, news })
                 sheet.Visible = sheet == SheetOf(page);
             tabs.Open = page == Page.Space ? Array.IndexOf(Tabbed, Page.Files) : Math.Max(0, Array.IndexOf(Tabbed, page));
             hints.Text = page == Page.Home ? "Quit" : "Back";
@@ -735,9 +743,10 @@ namespace Madden25
             autoUpdate.Enabled = beta.Enabled = !busy;
             isoTile.Enabled = repair.Enabled = space.Enabled = !busy;
             progress.Visible = updating || job != null && job.Kind != JobKind.Game;
+            if (job == null || job.Kind == JobKind.Game) status.Part = progress.Part = -1;
             bool hadFocus = play.Focused;
             play.Enabled = !busy;
-            updates.Enabled = !busy;
+            updates.Enabled = !updating;
             if (hadFocus && !play.Enabled) options.Focus();
             options.More = settings.Looked ? "" : "Look here before you play";
             start.Visible = !settings.Looked && !busy;
@@ -745,7 +754,7 @@ namespace Madden25
             ShowFoot();
             if (repairing) { Say("Repairing", "REPAIRING", "Getting the files ready..."); return; }
             if (updating) { Say("Updating", "UPDATING", "Downloading version " + release.Version + "..."); return; }
-            if (busy) { Say(job.Kind == JobKind.Update ? "Building the game" : "Have fun", job.Kind == JobKind.Update ? "BUILDING" : "PLAYING", job.Kind == JobKind.Update ? job.Progress : "The game is running."); return; }
+            if (busy) { Say(job.Kind == JobKind.Update ? "Building the game" : "Have fun", job.Kind == JobKind.Update ? "BUILDING" : "PLAYING", job.Kind == JobKind.Update ? job.Progress.Text : "The game is running."); return; }
             if (!known) { Say("One moment", "PLAY", "Checking your files..."); return; }
             if (!IsUsable(iso)) { Say("Needs your game", "CHOOSE ISO", "Choose the ISO of your own copy of Madden NFL 25."); return; }
             if (NeedsTools)
@@ -827,7 +836,7 @@ namespace Madden25
                 Guard(delegate { Process.Start("explorer.exe", "/select,\"" + path + "\""); });
                 if (MessageBox.Show(this, "The report is ready:\n" + Path.GetFileName((string)path) + "\n\nIt has logs, your settings and your PC's hardware. " +
                                     "It has no game files or saves, and nothing was sent.\n\nOpen GitHub now? Say what happened and drag the zip into the text. " +
-                                    "Everyone can read it there.", "Madden 25", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                                    "Everyone can read it there.", "Madden 25 PC", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                     Guard(delegate { Process.Start(Report.IssuePage); });
             });
         }
@@ -854,8 +863,15 @@ namespace Madden25
         // Asks GitHub. Without a click it says nothing when there is no news or no connection.
         void CheckForUpdates(bool clicked)
         {
+            // During a build or a game there is only something to read, and nothing to install.
+            if (job != null)
+            {
+                if (clicked && release != null) { FillNews("Version " + release.Version, release.Notes, false); Go(Page.News); }
+                else if (clicked) ShowInstalledNews();
+                return;
+            }
             if (release != null) { if (clicked) ShowRelease(); return; }
-            if (asking || job != null) return;
+            if (asking) return;
             asking = true;
             if (clicked) status.Text = "Checking for updates...";
             bool early = settings.Beta;
@@ -979,21 +995,25 @@ namespace Madden25
             if (job != null || updating || !known) return;
             if (!IsUsable(iso)) { ChooseIso(); return; }
             if (Project.IsGameRunning()) { Problem("The game is already running."); return; }
-            // Before the first game, a look at the settings.
+            // Before the first game, and the first one after an update, a look at the settings. Only the button there counts.
             if (!settings.Looked) { Go(Page.Settings); return; }
             settings.Save();
             if (upToDate) StartGame(); else job = Job.StartUpdate(NeedsTools);
             ShowState();
         }
 
-        void StartGame()
+        void StartGame() { StartGame(false); }
+
+        void StartGame(bool saveTextures)
         {
-            job = Job.StartGame(settings);
+            job = Job.StartGame(settings, saveTextures);
             status.Text = "Starting the game...";
             page = Page.Home;
             // Out of the way, so the game's window gets the focus.
             WindowState = FormWindowState.Minimized;
         }
+
+        int ticks;
 
         void OnTick(object sender, EventArgs e)
         {
@@ -1011,8 +1031,13 @@ namespace Madden25
                         tools = Toolchain.Check();
                         ShowState();
                     }
-                    status.Text = string.Format("{0} {1}:{2:00}", job.Progress, (int)time.TotalMinutes, time.Seconds);
-                    progress.Invalidate();
+                    if (ticks++ % 5 == 0)
+                    {
+                        job.Progress.Look(job.Started, DateTime.Now);
+                        status.Text = job.Progress.Text;
+                        status.Part = progress.Part = job.Progress.Part;
+                    }
+                    if (progress.Part < 0) progress.Invalidate();
                 }
                 else if (time.TotalSeconds > 5) status.Text = "The game is running.";
             }

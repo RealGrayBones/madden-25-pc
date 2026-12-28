@@ -1,10 +1,11 @@
 # Step 3 writes madden25_manifest.toml from this file and puts the path of the ISO in it.
+# A REX_MIDASM hook in src would need hook_sources = ["src"] under [project]. Without one it only costs time: the
+# game is decoded again after every change in src.
 
 [project]
 name = "madden25"
 sdk_version = "0.15.0"
 game_root = "@ISO@"
-hook_sources = ["src"]
 
 [entrypoint]
 file_path = "default.xex"

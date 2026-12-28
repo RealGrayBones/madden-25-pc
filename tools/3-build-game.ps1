@@ -15,25 +15,31 @@ $env:CMAKE_PREFIX_PATH = $SdkInstall
 
 Push-Location $Root
 try {
-  # Codegen on its own first, so analysis errors get their own log.
-  # Codegen skips its work when the SDK version is unchanged, and a patch does not change the version.
-  $tool = Join-Path $SdkInstall 'bin\rexglue.exe'
-  $marker = Join-Path $Reports 'codegen-tool.txt'
-  $hash = (Get-FileHash -LiteralPath $tool).Hash
-  $last = if (Test-Path $marker) { (Get-Content -LiteralPath $marker -TotalCount 1) } else { '' }
-  $flags = if ($hash -ne $last) { ' --ignore-stamp' } else { '' }
-  Invoke-Logged 'game-codegen' "`"$tool`" codegen madden25_manifest.toml --log-level info$flags"
-  Set-Content -LiteralPath $marker -Value $hash
+  # On its own first, so problems with it get their own log. The path is the same as in CMake's own step, because
+  # the engine sorts its inputs by path, and with another spelling each step would undo the mark of the other.
+  $hash = Get-DecodeHash $text
+  if (-not (Test-Decoded $hash)) {
+    if (Test-Path -LiteralPath $DecodedFrom) { Remove-Item -LiteralPath $DecodedFrom }
+    $tool = Join-Path $SdkInstall 'bin\rexglue.exe'
+    Show-Phase 'code' "Reading the game's code..."
+    Invoke-Logged 'game-codegen' "`"$tool`" codegen `"$($manifest.Replace('\', '/'))`" --log-level info --ignore-stamp"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $DecodedFrom) | Out-Null
+    Set-Content -LiteralPath $DecodedFrom -Value $hash
+  }
   # CMake remembers the paths of the tools and of this folder, so it starts over when one of them changed.
   $place = "$ToolsUsed $Root $SdkInstall"
   $placeFile = Join-Path $Root 'out\configured-for.txt'
   $known = if (Test-Path -LiteralPath $placeFile) { (Get-Content -LiteralPath $placeFile -TotalCount 1) -eq $place }
            else { $ToolsUsed -eq 'installed' -and -not $HasReadyEngine }  # Builds from before this file was written.
   $fresh = if ($known -and -not (Test-ConfiguredElsewhere $Root)) { '' } else { ' --fresh' }
-  # An engine from a release has no Debug files.
-  $only = if ($HasReadyEngine) { ' -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo -DCMAKE_DEFAULT_BUILD_TYPE=RelWithDebInfo' } else { '' }
+  # The engine has no Debug files.
+  $only = if ($Config -eq 'RelWithDebInfo') { ' -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo -DCMAKE_DEFAULT_BUILD_TYPE=RelWithDebInfo' } else { '' }
   Invoke-Logged 'game-configure' "cmake --preset win-amd64$fresh$only"
   Set-Content -LiteralPath $placeFile -Value $place
+  # The launcher must not count the lines of an older build.
+  $log = Join-Path $Reports 'game-build.log'
+  if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log }
+  Show-Phase 'build' 'Building the game...'
   Invoke-Logged 'game-build' "cmake --build out/build/win-amd64 --config $Config"
 } finally { Pop-Location }
 if ($ToolsUsed -eq 'portable') {
