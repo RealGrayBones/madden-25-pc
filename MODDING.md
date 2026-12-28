@@ -272,8 +272,8 @@ id,team,number,overall
 - `height` is in inches and `weight` in pounds. Ratings go from 0 to 99.
 - `overall` does not follow from the other ratings, so change it too.
 - First names have up to 13 letters and last names up to 17.
-- When a player changes team or position, the launcher orders that position in the depth chart by `overall`. A team needs at least one
-  player at each position.
+- When a player changes team, position or `overall`, the launcher orders that position in the depth chart by
+  `overall`. A team needs at least one player at each position.
 - For everything else that the game stores for a player, use its four letters as the name of the column, such as `PSKI`. Nobody
   has a full list of what they mean yet.
 

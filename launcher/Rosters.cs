@@ -350,18 +350,19 @@ namespace Madden25
             Dictionary<string, uint> teamIds = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, int> teamRecords = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase), playerRecords = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < roster.Teams.Count; i++) AddTeam(teamIds, teamRecords, roster, i);
-            uint[] before = new uint[roster.Players.Count];
+            uint[] before = new uint[roster.Players.Count], overall = new uint[roster.Players.Count];
             for (int i = 0; i < roster.Players.Count; i++)
             {
                 playerRecords[roster.Number(roster.Players, i, "PGID").ToString(CultureInfo.InvariantCulture)] = i;
                 before[i] = Place(roster, i);
+                overall[i] = roster.Number(roster.Players, i, "POVR");
             }
             Result result = new Result();
             if (players != null) result.Players = Change(roster, roster.Players, players, PlayersFile, "id", PlayerColumns, playerRecords, teamIds);
             if (teams != null) result.Teams = Change(roster, roster.Teams, teams, TeamsFile, "team", TeamColumns, teamRecords, teamIds);
             HashSet<uint> moved = new HashSet<uint>();
             for (int i = 0; i < before.Length; i++)
-                if (Place(roster, i) != before[i]) { moved.Add(before[i]); moved.Add(Place(roster, i)); }
+                if (Place(roster, i) != before[i] || roster.Number(roster.Players, i, "POVR") != overall[i]) { moved.Add(before[i]); moved.Add(Place(roster, i)); }
             HashSet<uint> changed = new HashSet<uint>();
             foreach (uint place in moved) changed.Add(place >> 8);
             foreach (uint team in changed) OrderTeam(roster, team, moved);
@@ -381,8 +382,8 @@ namespace Madden25
             return role == 25 && position == 1;
         }
 
-        // Orders the positions of a team that somebody left or joined, the best first. All others stay as the player has them, and
-        // so do the special roles while everybody in them still fits.
+        // Orders the positions of a team that somebody left or joined, or where an overall changed, the best first. All others stay as
+        // the player has them, and so do the special roles while everybody in them still fits.
         static void OrderTeam(Roster roster, uint team, HashSet<uint> moved)
         {
             List<int> players = new List<int>();
