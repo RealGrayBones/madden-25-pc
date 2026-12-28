@@ -301,9 +301,10 @@ These are from the Falcons and the Buccaneers. Other teams should be the same.
 - The game makes the small uniforms of the crowd and the sideline from the big ones, so you do not have to change them.
 - The field is saved more than once, because the game makes copies of it. Change the first one that was saved.
 - The numbers and names on the jersey are not part of it. The game puts them on.
-- Each digit from 0 to 9 is a picture of its own, 256 x 256, `dxt5`. The letters for names seem to be 64 x 128, `dxt3`.
-  Nobody has made a pack with them yet. Start from the copies in `mods\saved-textures\with-alpha`, because the shape of a digit
-  can be in its transparency, and put `own-shine` into the name of your file so that the game uses yours.
+- Each digit from 0 to 9 is a picture of its own, 256 x 256, `dxt5`. The letters of the names are 64 x 128, `dxt3`. Most
+  uniforms have their own set, with the color and the outline painted in.
+- The shape of a digit or letter is in its transparency. Start from the copies in `mods\saved-textures\with-alpha`, keep
+  the outside transparent, and do not save them as opaque pictures. Nobody has made a pack with them yet.
 - If two uniforms use the same digits, a pack changes both.
 
 ## Something does not work
