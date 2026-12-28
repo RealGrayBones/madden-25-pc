@@ -167,7 +167,7 @@
     {
       "id": "frame_rate",
       "label": "Frame rate",
-      "help": "60 is the normal choice. Above 60 is experimental. Press F1 in the game for any other number from 30 to 240.",
+      "help": "60 is the normal choice. Above 60 is experimental, so if you see a bug, try 60 first. Press F1 in the game for any other number from 30 to 240.",
       "choices": [
         {
           "label": "30 FPS",

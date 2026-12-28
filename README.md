@@ -267,6 +267,10 @@ Open **Game files** in the launcher and press **Repair**. It keeps your ISO, sav
 **Where are my save backups?**
 In `backup\saves\`. The **Saves** page of the launcher restores them.
 
+**I see a bug in the game. What should I try first?**
+Set the frame rate to 60, in the launcher or with F1 in the game. Anything above 60 is experimental. If the bug is still there at 60,
+please report it, and say which frame rate you used.
+
 **How do I report a problem?**
 Open **Game files** in the launcher and press **Report a problem**. It makes a zip in `reports\` with the logs of
 your last two starts, your settings and your hardware. It has no folder names, saves or game files, and nothing is

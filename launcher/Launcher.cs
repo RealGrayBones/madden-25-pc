@@ -364,9 +364,9 @@ namespace Madden25
             if (!rate.Busy) rate.Value = int.Parse(settings.FrameRate);
             rate.Width = Theme.Px(own ? RateChoice.Wide : 110);
             rate.Parent.Width = rate.Right;
-            rateHint.Text = !own ? "Above 60 is experimental. Expect bugs."
+            rateHint.Text = !own ? "Above 60 is experimental. If you see a bug, try 60 first."
                           : rate.Adjusting ? "Left and right change it. Press " + (Pad.InUse ? Pad.A : "Enter") + " when done."
-                          : "Any number from " + Settings.Slowest + " to " + Settings.Fastest + ". Above 60 is experimental.";
+                          : "Any number from " + Settings.Slowest + " to " + Settings.Fastest + ". If you see a bug, try 60 first.";
             Place(rateHint, own ? 228 + 4 * 118 + RateChoice.Wide + 16 : 228 + 5 * 118 + 8, RowTop(2), own ? 212 : 278, 44);
         }
 
@@ -504,7 +504,7 @@ namespace Madden25
             picked = (Caption)settingsPage.Controls[settingsPage.Controls.Count - 1];
             AddChoices("Resolution", 1, Settings.Resolutions,
                        delegate(int i) { settings.Automatic = false; settings.Resolution = Settings.Resolutions[i]; Chosen(); }, Array.IndexOf(Settings.Resolutions, settings.Resolution), "4K is experimental. Expect bugs.");
-            AddChoices("Frame rate", 2, FrameRates, ChooseRate, 0, "Above 60 is experimental. Expect bugs.");
+            AddChoices("Frame rate", 2, FrameRates, ChooseRate, 0, "Above 60 is experimental. If you see a bug, try 60 first.");
             rateHint = (Caption)settingsPage.Controls[settingsPage.Controls.Count - 1];
             BuildRate(settingsPage.Controls[settingsPage.Controls.Count - 2]);
             AddChoices("Display", 3, DisplayNames,

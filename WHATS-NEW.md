@@ -2,6 +2,8 @@
 
 This version makes 120 FPS much steadier, adds roster packs, and fixes places where you could get stuck in the launcher.
 
+**If you see a bug, set the frame rate to 60 first.** Anything above 60 is experimental. If the bug is still there at 60, please report it.
+
 ## New
 
 - **Roster packs**: a pack can change names, numbers, teams, positions and ratings. Press **Make roster** on the Mods page and load the new roster in the game. Your own roster stays as it is.
