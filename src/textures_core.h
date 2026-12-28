@@ -49,6 +49,7 @@ struct Level {
   uint32_t pitch;            // In units
   uint32_t x = 0, y = 0;     // The smallest sizes share their memory
   uint32_t offset = 0;       // From the start of the memory
+  uint32_t layer = 0;        // Bytes from one picture of a stack to the next
   bool smaller = false;      // In the memory of the smaller sizes
 
   uint32_t size(const Format& format) const { return columns * rows * format.unit; }
@@ -56,15 +57,20 @@ struct Level {
 
 inline uint32_t CeilLog2(uint32_t value) { return value <= 1 ? 0 : 32 - static_cast<uint32_t>(std::countl_zero(value - 1)); }
 
-// Only for tiled 2D textures whose short side is above 16, so that the largest size has memory of its own.
+// Only for tiled 2D textures whose short side is above 16, so that the largest size has memory of its own. The digits
+// and letters of the jerseys are stacks of pictures, and the levels are those of the first one. Each smaller size of a
+// stack has room for a multiple of 4 pictures.
 inline std::vector<Level> GetLevels(uint32_t width, uint32_t height, const Format& format, uint32_t pitch,
-                                    uint32_t max_level, bool packed) {
+                                    uint32_t max_level, bool packed, uint32_t layers = 1) {
   const auto units = [&](uint32_t texels) { return (texels + format.block - 1) / format.block; };
   const auto tiles = [](uint32_t count) { return (count + 31) & ~31u; };
+  const auto bytes = [&](uint32_t across, uint32_t down) { return (across * tiles(down) * format.unit + 4095) & ~4095u; };
   const uint32_t log2_width = CeilLog2(width), log2_height = CeilLog2(height), log2_size = std::min(log2_width, log2_height);
   if (log2_size <= 4) return {};
   const uint32_t first_packed = packed ? log2_size - 4 : UINT32_MAX;
   std::vector<Level> levels = {{width, height, units(width), units(height), tiles(units(pitch))}};
+  levels[0].layer = bytes(levels[0].pitch, levels[0].rows);
+  const uint32_t room = layers > 1 ? (layers + 3) & ~3u : 1;
   max_level = std::min(max_level, std::max(log2_width, log2_height));
   uint32_t offset = 0;
   for (uint32_t i = 1; i <= max_level; ++i) {
@@ -74,6 +80,7 @@ inline std::vector<Level> GetLevels(uint32_t width, uint32_t height, const Forma
     level.columns = units(level.width);
     level.rows = units(level.height);
     level.pitch = tiles(units(std::max((1u << log2_width) >> stored, 1u)));
+    level.layer = bytes(level.pitch, units(std::max((1u << log2_height) >> stored, 1u)));
     level.smaller = true;
     level.offset = offset;
     if (i >= first_packed) {
@@ -85,8 +92,7 @@ inline std::vector<Level> GetLevels(uint32_t width, uint32_t height, const Forma
       // The very smallest ones lie in a third dimension. Nobody can see them.
       if (step >= 3 && at < 4) break;
     } else {
-      const uint32_t rows = tiles(units(std::max((1u << log2_height) >> i, 1u)));
-      offset += (level.pitch * rows * format.unit + 4095) & ~4095u;
+      offset += level.layer * room;
     }
     levels.push_back(level);
   }
