@@ -87,7 +87,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - Picks the settings for your graphics card and monitor, or lets you choose
 - Backs up your saves after every game, and can restore, share and import them
 - Repairs the installation and frees up space
-- Texture packs for uniforms, helmets, fields and logos
+- Packs that change uniforms, helmets, fields, logos and rosters
 - Works with a mouse, a keyboard or a controller
 - **Report a problem** puts your logs into one zip for GitHub
 - A button for the project's Discord server
@@ -113,7 +113,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | VSync | Works | |
 | Keyboard | Works | |
 | PlayStation & Switch buttons | New | Not tested with a real PlayStation controller yet |
-| Mods | Work in progress | Only texture packs work right now, with pictures of the original size |
+| Mods | Work in progress | Texture packs, with pictures of the original size, and roster packs |
 | Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 |
 | Discord Rich Presence | Works | |
 | Custom key and button mapping | New | In the F1 menu |
@@ -217,8 +217,9 @@ A controller works right away. So does the keyboard:
 
 ## Mods
 
-The **Mods** page of the launcher installs texture packs and turns them on and off. The [modding guide](MODDING.md) shows how
-to make your own. This is a work in progress, and only texture packs work right now.
+The **Mods** page of the launcher installs packs and turns them on and off. A pack can change textures, rosters or both. For a roster
+pack, press **Make roster** and load the new roster in the game. Your own roster stays as it is. The [modding guide](MODDING.md)
+shows how to make your own. This is a work in progress, and other kinds of mods do not work yet.
 
 Find and share packs in the mod sharing channel on the [Discord server](https://discord.gg/C85HmfAYMU).
 

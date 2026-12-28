@@ -255,7 +255,7 @@
     {
       "id": "mods",
       "label": "Open Mods Folder",
-      "help": "Texture packs, each in a folder of its own.",
+      "help": "Texture and roster packs, each in a folder of its own.",
       "open": "mods"
     }
   ],

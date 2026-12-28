@@ -72,9 +72,9 @@ function Get-GameSettings {
     $set += ',ui.fullscreen=true,ui.fullscreen_exclusive=true'
     if ($Resolution -eq '1080p') { $set += ',ui.resolution=1920x1080,ui.video_mode_width=1280,ui.video_mode_height=720' }
   } else { $set += ',ui.fullscreen=true,ui.fullscreen_exclusive=false' }
-  $set += if ($FrameRate -lt 60) { ",fps.rate=$FrameRate,fps.steps=0,gpu.vblank_rate=0" }
-          elseif ($FrameRate -gt 60) { ",fps.rate=$FrameRate,fps.steps=$FrameRate,gpu.vblank_rate=$($FrameRate * 2)" }
-          else { ',fps.rate=0,fps.steps=0,gpu.vblank_rate=0' }
+  # The most vertical blanks per second that are a multiple of the frame rate, up to 1000.
+  $steps = if ($FrameRate -gt 60) { $FrameRate } else { 0 }
+  $set += ",fps.rate=$FrameRate,fps.steps=$steps,gpu.vblank_rate=$([math]::Floor(1000 / $FrameRate) * $FrameRate)"
   $set += if ($VSync -eq 'off') { ',gpu.host_vsync=false' } else { ',gpu.host_vsync=true' }
   return $set
 }
