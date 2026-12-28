@@ -287,6 +287,56 @@ namespace Madden25
             }
         }
 
+        const string RosterKind = "ROSTER-", ModKind = "ROSTER-MOD";
+
+        // The newest roster that the player saved in the game, not one with a mod in it. Null without one.
+        public static string OwnRoster()
+        {
+            foreach (SaveFile save in List())
+                if (save.Name.StartsWith(RosterKind, StringComparison.OrdinalIgnoreCase) && !save.Name.StartsWith(ModKind, StringComparison.OrdinalIgnoreCase) &&
+                    File.Exists(RosterFile(save.Name)) && File.Exists(PathOf(Headers + save.Name + ".header"))) return save.Name;
+            return null;
+        }
+
+        public static string RosterFile(string name) { return PathOf(Content + name + "/" + name); }
+
+        // The name of the save for a pack. The game shows it in its list of rosters.
+        public static string RosterNameFor(string pack)
+        {
+            string word = Regex.Replace(pack, "[^A-Za-z0-9]+", "_").Trim('_');
+            if (word.Length > 20) word = word.Substring(0, 20).Trim('_');
+            return ModKind + "_" + (word == "" ? "Roster" : word);
+        }
+
+        // A roster with a mod in it, beside the player's own ones. One of the same name is replaced, after a backup.
+        public static void AddRoster(string name, string from, byte[] data)
+        {
+            NeedsClosedGame();
+            byte[] header = File.ReadAllBytes(PathOf(Headers + from + ".header"));
+            // Twice the name: in 128 letters of 16 bits from byte 8 on, and in 42 of 8 bits from byte 264 on.
+            if (header.Length < 306 || name.Length > 41) throw new InvalidDataException("The roster has an unexpected header.");
+            Array.Clear(header, 8, 256);
+            Array.Clear(header, 264, 42);
+            System.Text.Encoding.BigEndianUnicode.GetBytes(name, 0, name.Length, header, 8);
+            System.Text.Encoding.ASCII.GetBytes(name, 0, name.Length, header, 264);
+            Backup(false);
+            string folder = PathOf(Content + name), picture = Path.Combine(PathOf(Content + from), "__thumbnail.png");
+            Directory.CreateDirectory(folder);
+            if (File.Exists(picture)) File.Copy(picture, Path.Combine(folder, "__thumbnail.png"), true);
+            Put(PathOf(Headers + name + ".header"), header);
+            Put(RosterFile(name), data);
+        }
+
+        // In one step, so that a save is never half there.
+        static void Put(string target, byte[] data)
+        {
+            string unfinished = target + ".new";
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            File.WriteAllBytes(unfinished, data);
+            if (File.Exists(target)) File.Replace(unfinished, target, null);
+            else File.Move(unfinished, target);
+        }
+
         public static void Share(string name, string path)
         {
             SortedDictionary<string, string> files = FilesOf(name);

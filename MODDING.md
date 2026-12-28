@@ -1,13 +1,15 @@
 # Modding guide
 
-You can change how uniforms, helmets, fields, logos and most other pictures in the game look. A set of changed
-pictures is called a texture pack. This guide shows how to install one and how to make your own.
+You can change how uniforms, helmets, fields, logos and most other pictures in the game look, and who plays for a team.
+A set of changes is called a pack. This guide shows how to install one and how to make your own.
 
-You need version 0.3.0-beta.2 or newer. Mods are a work in progress, and only texture packs work right now.
+You need version 0.3.0-beta.2 or newer. Mods are a work in progress. Texture packs work. Roster
+packs are new and need a version after 0.3.0-beta.2.
 
 - [Install a pack](#install-a-pack)
 - [Make a pack](#make-a-pack)
 - [Make a pack with an AI](#make-a-pack-with-an-ai)
+- [Change a roster](#change-a-roster)
 - [Which picture is which](#which-picture-is-which)
 - [Something does not work](#something-does-not-work)
 - [Share your pack](#share-your-pack)
@@ -21,6 +23,10 @@ You need version 0.3.0-beta.2 or newer. Mods are a work in progress, and only te
 
 The same page turns packs on and off. A change shows the next time the game starts. If two packs change the same
 picture, the one that comes first by name wins, and the page tells you.
+
+A pack with a roster has one more step. Save a roster in the game once, close the game, and press **Make roster**. The
+launcher puts the changes into a copy of your roster, whose name begins with `ROSTER-MOD`. Load that one in the game. Your
+own roster stays as it is.
 
 ## Make a pack
 
@@ -239,6 +245,43 @@ python pack.py save jersey-new.png "a21fcb70022ee706-1024x2048-dxt5 home.dds"
 python pack.py zip "Purple and Lime" "a21fcb70022ee706-1024x2048-dxt5 home.dds" preview.png about.txt
 ```
 
+## Change a roster
+
+A roster pack is a table with only what you change: names, numbers, teams, positions and ratings. Everything else comes
+from the roster of the player who uses it.
+
+1. Save a roster in the game, then close the game.
+2. Press **Make a pack** under **Mods**. The launcher writes `mods\players.csv`, a table of all players in your roster, and
+   starts the game. You can quit the game right away if you only want the table.
+3. Make a folder for your pack in `mods\textures`, and a file called `roster.csv` in it. A spreadsheet program can save one as
+   CSV with commas.
+4. Copy the `id` of each player that you want to change from `players.csv`, and add a column for each thing you change.
+5. Choose the pack on the Mods page and press **Make roster**. If something is wrong, the launcher names the line.
+
+This trades two players and gives one of them a new number and rating:
+
+```
+id,team,number,overall
+28325,Saints,8,99
+14118,Falcons,,
+```
+
+- An empty value changes nothing.
+- To make a new player, take the `id` of one that you do not need and change the name, position, number and ratings.
+- `position` is QB, HB, FB, WR, TE, LT, LG, C, RG, RT, LE, RE, DT, LOLB, MLB, ROLB, CB, FS, SS, K or P.
+- `height` is in inches and `weight` in pounds. Ratings go from 0 to 99.
+- `overall` does not follow from the other ratings, so change it too.
+- First names have up to 13 letters and last names up to 17.
+- When a player changes team or position, the launcher orders that position in the depth chart by `overall`. A team needs at least one
+  player at each position.
+- For everything else that the game stores for a player, use its four letters as the name of the column, such as `PSKI`. Nobody
+  has a full list of what they mean yet.
+
+A file called `teams.csv` changes teams. Its columns are `team`, `overall`, `offense`, `defense`, `offensive playbook` and
+`defensive playbook`. The playbooks are numbers.
+
+Do not share `players.csv` or a save from **Make roster**. Both have the game's whole roster in them. Share your `roster.csv`.
+
 ## Which picture is which
 
 These are from the Falcons and the Buccaneers. Other teams should be the same.
@@ -292,7 +335,7 @@ Please keep to this:
   lawyers. What you publish is your own responsibility.
 - Name the people whose work you used, and ask them first.
 
-A pack can only have DDS files, a preview and an about.txt. The launcher leaves out everything else.
+A pack can only have DDS files, a roster.csv, a teams.csv, a preview and an about.txt. The launcher leaves out everything else.
 
 ## For advanced modders
 
@@ -311,5 +354,5 @@ pixel is not solid. The same goes for logos: to change the shape of one, and not
 **Names.** A name has 16 hexadecimal digits from the content of the picture, its size and its format. It is the same
 on every PC with the same version of the game.
 
-**Limits for now.** Pictures cannot be larger than the original. Shapes, animations, names, sounds and the menus' text cannot
+**Limits for now.** Pictures cannot be larger than the original. Shapes, animations, sounds and the menus' text cannot
 be changed with a pack. `mods\saved-textures\list.csv` has the order in which the pictures were loaded.
