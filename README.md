@@ -11,6 +11,8 @@
 <a href="https://discord.gg/C85HmfAYMU"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white"></a>
 <a href="LICENSE"><img alt="License: GPL-2.0-or-later" src="https://img.shields.io/badge/license-GPL--2.0--or--later-2EA44F"></a>
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 [Download](https://github.com/RealGrayBones/madden-25-pc/releases) •
 [Quick start](#quick-start) •
 [Features](#features) •
@@ -115,7 +117,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 |
 | Discord Rich Presence | Works | |
 | Custom key and button mapping | New | In the F1 menu |
-| Recomp Launcher Support | In Progress | Currently waiting on Recomp Launcher to approve the project |
+| RecompLauncher support | In Progress | The developer account is accepted. The project has not been submitted yet |
 | Ready-made engine download | Works | New in 0.2.2. The first setup no longer builds the engine |
 | Online play | TBD | H2H is very unlikely |
 | Linux | Not available | The launcher and scripts are made for Windows |

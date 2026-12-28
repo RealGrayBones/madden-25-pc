@@ -518,7 +518,7 @@ namespace Madden25
                 if (settings.AutoUpdate) status.Text = "New versions install when you open the launcher.";
             });
             AddTick(beta, "Beta releases", 5, 452, ChooseBeta);
-            AddHint("Beta releases come early and can have more bugs.", 5, 648);
+            AddHint(Updater.IsManaged ? "RecompLauncher keeps this up to date." : "Beta releases come early and can have more bugs.", 5, 648);
             AddName("Launcher", 6);
             AddButton(settingsPage, "Make a shortcut", 228, RowTop(6), 176, delegate { Shortcut.Create(self); status.Text = "The shortcut is on your desktop."; });
             AddHint("Puts the launcher on your desktop.", 6, 420);
@@ -820,7 +820,7 @@ namespace Madden25
             tabs.Open = page == Page.Space ? Array.IndexOf(Tabbed, Page.Files) : Math.Max(0, Array.IndexOf(Tabbed, page));
             hints.Text = page == Page.Home ? "Quit" : "Back";
             foreach (Choice choice in choices) choice.Enabled = !busy;
-            autoUpdate.Enabled = beta.Enabled = !busy;
+            autoUpdate.Enabled = beta.Enabled = !busy && !Updater.IsManaged;
             isoTile.Enabled = repair.Enabled = space.Enabled = !busy;
             progress.Visible = updating || job != null && job.Kind != JobKind.Game;
             if (job == null || job.Kind == JobKind.Game) status.Part = progress.Part = -1;
@@ -959,7 +959,7 @@ namespace Madden25
             if (release != null) { if (clicked) ShowRelease(); return; }
             if (asking) return;
             asking = true;
-            if (clicked) status.Text = "Checking for updates...";
+            if (clicked && !Updater.IsManaged) status.Text = "Checking for updates...";
             bool early = settings.Beta;
             InBackground(delegate { return Updater.Find(early); }, delegate(object found, Exception error)
             {
@@ -979,7 +979,7 @@ namespace Madden25
                 else if (clicked && job == null)
                 {
                     ShowInstalledNews();
-                    status.Text = error == null ? "You have the newest version, " + Updater.CurrentText + "." : "Could not check for updates. Try again later.";
+                    status.Text = Updater.IsManaged ? "RecompLauncher keeps this up to date." : error == null ? "You have the newest version, " + Updater.CurrentText + "." : "Could not check for updates. Try again later.";
                 }
                 else if (page == Page.Home && job == null && settings.Seen != Updater.CurrentText)
                 {
