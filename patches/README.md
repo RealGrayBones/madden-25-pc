@@ -215,6 +215,8 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
   At 60 FPS the launcher and the menu left the 60 blanks of the game, so there a late picture would wait 16.7 ms. They ask for 960 there
   too now, and for 990 at 30. In the menu at 60 FPS the game used 1.17 processor cores before (sixty-120630-N1) and 0.31 now
   (sixty-120721-N2), at the same speed.
+  With a graphics card that is 4 % too slow (menu at scale 7, 80 FPS wanted), one blank per picture shows 4 to 5 % of the pictures twice
+  as long, and 960 blanks none (eighty-125022-O1 to eighty-125243-O2). The average is the same, 76 to 77 FPS.
 - **Change:** in the engine, the wait for the blank looked at its value at most once per millisecond. The blank wakes it now.
   The new counter `cp_wait_us` in `frames.csv` is the time in these waits, so it shows how much of a frame is work.
 - **Tests:** in the same match `cp_wait_us` is practically 0, so the gain comes from the 960 blanks, not from the wake.
