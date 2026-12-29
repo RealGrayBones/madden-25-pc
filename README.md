@@ -285,7 +285,15 @@ please report it, and say which frame rate you used.
 **How do I report a problem?**
 Open **Game files** in the launcher and press **Report a problem**. It makes a zip in `reports\` with the logs of
 your last two starts, your settings and your hardware. It has no folder names, saves or game files, and nothing is
-sent by itself. Attach it to an [issue](https://github.com/RealGrayBones/madden-25-pc/issues) and say what happened.
+sent by itself. Attach it to an [issue](https://github.com/RealGrayBones/madden-25-pc/issues) or post it in our
+[Discord](https://discord.gg/C85HmfAYMU), and say what happened.
+
+**The game crashed. What do I do?**
+A message tells you the steps: open `Madden 25.exe` in the game's folder, press **Report a problem** under
+**Game files** and send us the zip. After a crash the zip also has `crash.dmp`, a small snapshot of the game's memory
+from that moment. It shows us what went wrong when the log cannot. The report takes the names of your folders, your
+Windows account and your PC out of it. Other names can still be in it, such as your player's or your franchise's, and
+an issue or a Discord post can be read by everyone.
 
 **I use RecompLauncher. How do I report a problem?**
 Open the game's folder, start `Madden 25.exe` there and press **Report a problem** under **Game files**. You do not
