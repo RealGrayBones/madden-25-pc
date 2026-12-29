@@ -11,6 +11,7 @@
 #include <rex/logging/log_category.h>
 
 #include "freeze_report.h"
+#include "madden25_crash.h"
 
 namespace madden25 {
 namespace {
@@ -58,7 +59,7 @@ void Watch(const std::filesystem::path& path) {
   std::unique_lock lock(g_mutex);
   while (!g_wake.wait_for(lock, std::chrono::seconds(1), [] { return g_stop; })) {
     rex::gpu::IGraphicsSystem* graphics = REX_GRAPHICS();
-    if (!graphics) continue;
+    if (!graphics || HasCrashed()) continue;
     const uint64_t frames = graphics->GetFrameStats().frame_count;
     const auto now = steady_clock::now();
     if (frames != last) {
@@ -117,6 +118,8 @@ void Measure(const std::filesystem::path& path) {
 }  // namespace
 
 rex::Result<void> RegisterFreezeSettings(rex::SettingsRegistry& settings) { return settings.Register(Settings()); }
+
+std::filesystem::path GetFreezeReportPath() { return Settings().report.Get(); }
 
 void StartFreezeReport() {
   if (g_thread.joinable() || g_profile_thread.joinable()) return;

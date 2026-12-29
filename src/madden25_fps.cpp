@@ -11,6 +11,7 @@
 #include <rex/settings_registry.h>
 
 #include "generated/default/madden25_funcs.h"
+#include "madden25_crash.h"
 
 namespace madden25 {
 namespace {
@@ -132,6 +133,7 @@ REX_HOOK_RAW(sub_82504020) {
 
 // Counts a step after it is done. r3 = the clock
 REX_HOOK_RAW(sub_825437B0) {
+  madden25::CrashIfTesting();
   const u32 clock = ctx.r3.u32;
   __imp__sub_825437B0(ctx, base);
   madden25::OnStep(clock, reinterpret_cast<const u8*>(REX_RAW_ADDR(clock)));

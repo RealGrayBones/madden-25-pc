@@ -920,9 +920,10 @@ namespace Madden25
                 ShowState();
                 if (error != null) { Problem("The report could not be made.\n\n" + error.Message); return; }
                 Guard(delegate { Process.Start("explorer.exe", "/select,\"" + path + "\""); });
-                if (Sure("The report is ready:\n" + Path.GetFileName((string)path) + "\n\nIt has logs, your settings and your PC's hardware. " +
-                                    "It has no game files or saves, and nothing was sent.\n\nOpen GitHub now? Say what happened and drag the zip into the text. " +
-                                    "Everyone can read it there.", "Open GitHub", "Not now"))
+                if (Sure("The report is ready:\n" + Path.GetFileName((string)path) + "\n\nIt has logs, your settings and your PC's hardware. It has no game files or saves, and nothing was sent. " +
+                                    (Report.HasSnapshot((string)path) ? "It also has a small snapshot of the game's memory from the crash, which can hold names, such as your player's. " : "") +
+                                    "\n\nOpen GitHub now? Say what you were doing and drag the zip into the text. Everyone can read it there. " +
+                                    "You can also post the zip in our Discord.", "Open GitHub", "Not now"))
                     Guard(delegate { Process.Start(Report.IssuePage); });
             });
         }
@@ -1198,7 +1199,9 @@ namespace Madden25
             string crash = done.FindCrash();
             if (closeAfterGame && crash == null) { Close(); return; }
             closeAfterGame = false;
-            if (crash != null) Problem("The game closed unexpectedly. The log is in reports\\" + crash + ".");
+            if (crash != null && Sure("The game closed unexpectedly. The log is in reports\\" + crash + ".\n\nMake a report now, so that we can find out why? " +
+                                      "It puts the logs into one zip on your PC and sends nothing. Later you find it as Report a problem under Game files.", "Make a report", "Not now"))
+                MakeReport();
         }
 
         void OnClosing(object sender, FormClosingEventArgs e)
