@@ -124,6 +124,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 | Graphics card | 1080p | 1440p |
 |---|---|---|
+| AMD RX 9070 XT | About 238 FPS (240 selected) | Not tested |
 | NVIDIA RTX 5070 Ti | About 109 FPS | About 104 FPS |
 | NVIDIA RTX 5060 Ti | About 98 FPS | About 57 FPS (limited by a 60 Hz monitor) |
 | NVIDIA RTX 4070 Laptop | Not tested | About 54 FPS |
@@ -131,7 +132,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 
 Average FPS during matches. 120 was selected on the 50-series cards.
 
-**AMD graphics cards have been reported to work. Nobody has tried an Intel one yet.** It may work. If you try one, please open an issue or join the discord and tell us
+**Nobody has tried an Intel graphics card yet.** It may work. If you try one, please open an issue or join the discord and tell us
 how it went.
 
 ## Requirements
