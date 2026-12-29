@@ -1,3 +1,37 @@
+# Version 0.3.0
+
+This version has a new launcher, makes 120 FPS much steadier, and adds mods and your own keys and buttons. It has everything from the 0.3.0 betas.
+
+**If you see a bug, set the frame rate to 60 first.** Anything above 60 is experimental. If the bug is still there at 60, please report it.
+
+## New since 0.2.3
+
+- **New launcher**: it looks like the menus of Madden 25, picks the graphics settings for your PC, and works with a controller.
+- **Saves**: back up, restore, share, import and delete your saves in the launcher. They are backed up after every game.
+- **Mods**: import packs that change uniforms, fields, logos, jersey numbers or rosters. The guide on the Mods page shows how to make your own.
+- **Keys and buttons**: press F1 to change any key or controller button, and to show Xbox, PlayStation or Switch buttons.
+- **Any frame rate** from 30 to 240, in the launcher and with F1.
+- **Repair**, **Free up space** and **automatic updates** in the launcher.
+
+## Changed
+
+- Matches at 120 FPS are much steadier, and 60 FPS uses less of your processor in menus.
+- F1 also closes the options menu now. This is new since beta 4.
+- You can stop a build, and the next one goes on from there.
+
+## Fixed
+
+- Freezes of up to a second when the game is on a slow hard disk.
+- The brick wall in the Lions' stadium and the uniforms that flickered black should be fixed. Tell us if you still see it.
+
+## Known problems
+
+- A letter in a player's name can sometimes be wrong, or a player can wear the other team's jersey. The README has a setting to try.
+- There can be short hitches when a scene changes.
+- The Mods page takes texture and roster packs. Other kinds of mods do not work yet, and **Make roster** has had little testing.
+- PlayStation controllers have not been tested with a real one yet, in the launcher or in the game.
+- Nobody has reported a test on an AMD or Intel graphics card yet.
+
 # Version 0.3.0-beta.4
 
 This version fixes matches that turned purple on some graphics cards. Everything else is the same as in beta 3.
