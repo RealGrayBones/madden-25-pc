@@ -30,7 +30,7 @@ This version has a new launcher, makes 120 FPS much steadier, and adds mods and 
 - There can be short hitches when a scene changes.
 - The Mods page takes texture and roster packs. Other kinds of mods do not work yet, and **Make roster** has had little testing.
 - PlayStation controllers have not been tested with a real one yet, in the launcher or in the game.
-- Nobody has reported a test on an AMD or Intel graphics card yet.
+- A player reported that AMD graphics cards work. Nobody has reported a test on an Intel one yet.
 
 # Version 0.3.0-beta.4
 
