@@ -13,6 +13,7 @@ This version has a new launcher, makes 120 FPS much steadier, and adds mods and 
 - **Any frame rate** from 30 to 240, in the launcher and with F1.
 - **Pre-order legends**: all 17 legends that came with a pre-order, such as Joe Montana, John Madden and Troy Aikman, can now be picked in Connected Franchise.
 - **Crash reports**: if the game crashes, a message now tells you how to send us a report. The report has a small snapshot of the game's memory, which helps us find the cause but can hold names, such as your player's.
+- **Achievements in RecompLauncher**: start the game from RecompLauncher, and your achievements show there too.
 - **Repair**, **Free up space** and **automatic updates** in the launcher.
 
 ## Changed
