@@ -170,6 +170,7 @@ inline BOOL CALLBACK OnDump(void* parameter, PMINIDUMP_CALLBACK_INPUT input, PMI
 
 inline bool WriteSnapshot(HANDLE process, DWORD id, const Request& request) {
   Ranges ranges{GameMemory(process, request).Collect()};
+  if (request.registers_size) ranges.list.push_back({request.registers, request.registers_size});
   MINIDUMP_EXCEPTION_INFORMATION exception{request.thread, request.exception, TRUE};
   char note[256];
   const int length = std::snprintf(note, sizeof(note), "Game memory at 0x%llx, registers at 0x%llx, stack 0x%08x, %zu parts",
@@ -180,10 +181,11 @@ inline bool WriteSnapshot(HANDLE process, DWORD id, const Request& request) {
   MINIDUMP_USER_STREAM_INFORMATION streams{1, &stream};
   MINIDUMP_CALLBACK_INFORMATION callback{OnDump, &ranges};
   const std::wstring unfinished = std::wstring(request.path) + L".new";
-  // The first that works and is small enough to attach to a report. No kind holds the environment variables.
+  // The first that works and is small enough to attach to a report. MiniDumpWithIndirectlyReferencedMemory must not
+  // be in it: it takes the environment variables along, which can hold passwords.
   constexpr int kPlain = MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpIgnoreInaccessibleMemory;
   constexpr long long kMostBytes = 32ll << 20;
-  for (const int kind : {kPlain | MiniDumpWithIndirectlyReferencedMemory, kPlain, int{MiniDumpNormal}}) {
+  for (const int kind : {kPlain, int{MiniDumpNormal}}) {
     const HANDLE file = CreateFileW(unfinished.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                     FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return false;

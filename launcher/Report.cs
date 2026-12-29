@@ -143,7 +143,8 @@ namespace Madden25
         }
 
         // Like Clean, for a file that is not text. Everything has to stay in its place, so an x takes the place of each
-        // letter. Windows writes text with one or two bytes for a letter, and the game with two the other way around.
+        // letter. A name counts inside a longer word too, because what stands next to it can be anything. Windows writes
+        // text with one or two bytes for a letter, and the game with two the other way around.
         public static void Mask(byte[] data, string iso, string[] names)
         {
             List<string> folders = new List<string>();
@@ -152,28 +153,30 @@ namespace Madden25
             folders.Add(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             foreach (Encoding encoding in new Encoding[] { new UTF8Encoding(false), Encoding.Unicode, Encoding.BigEndianUnicode })
             {
+                // The snapshot should have no environment variables, but they can hold passwords. Before the names, which are in some.
+                if (encoding != Encoding.BigEndianUnicode)
+                    foreach (System.Collections.DictionaryEntry variable in Environment.GetEnvironmentVariables())
+                        if (((string)variable.Value).Length > 5) Mask(data, variable.Key + "=" + variable.Value, encoding);
                 foreach (string folder in folders)
                 {
                     string text = (folder ?? "").TrimEnd('\\', '/');
                     if (text.Length < 3) continue;  // The root of a drive says nothing.
-                    Mask(data, text, encoding, false);
-                    if (text.IndexOf('\\') >= 0) Mask(data, text.Replace('\\', '/'), encoding, false);
+                    Mask(data, text, encoding);
+                    if (text.IndexOf('\\') >= 0) Mask(data, text.Replace('\\', '/'), encoding);
                 }
-                foreach (string name in names) if (name.Length > 2) Mask(data, name, encoding, true);
+                foreach (string name in names) if (name.Length > 2) Mask(data, name, encoding);
                 foreach (string users in new string[] { "\\Users\\", "/Users/" }) MaskAfter(data, users, encoding);
             }
         }
 
-        static void Mask(byte[] data, string text, Encoding encoding, bool whole)
+        static void Mask(byte[] data, string text, Encoding encoding)
         {
             byte[] low = encoding.GetBytes(text.ToLowerInvariant()), high = encoding.GetBytes(text.ToUpperInvariant());
             if (low.Length != high.Length) high = low;
-            int step = encoding.GetByteCount("x");
             byte[] x = encoding.GetBytes("x");
             for (int at = Find(data, low, high, 0); at >= 0; at = Find(data, low, high, at + 1))
             {
-                if (whole && (IsLetter(data, at - step, encoding, step) || IsLetter(data, at + low.Length, encoding, step))) continue;
-                for (int i = 0; i < low.Length; i++) data[at + i] = x[i % step];
+                for (int i = 0; i < low.Length; i++) data[at + i] = x[i % x.Length];
             }
         }
 
@@ -188,11 +191,6 @@ namespace Madden25
                     if (letter < ' ' || "\\/\"'<>|:*?".IndexOf((char)letter) >= 0) break;
                     Array.Copy(x, 0, data, i, x.Length);
                 }
-        }
-
-        static bool IsLetter(byte[] data, int at, Encoding encoding, int step)
-        {
-            return at >= 0 && at + step <= data.Length && char.IsLetterOrDigit(encoding.GetString(data, at, step)[0]);
         }
 
         static int Find(byte[] data, byte[] low, byte[] high, int from)

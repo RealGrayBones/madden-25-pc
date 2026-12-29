@@ -33,7 +33,8 @@ CrashSettings& Settings() {
   return settings;
 }
 
-std::atomic<bool> g_crashed{false};
+// Zero while all is well.
+std::atomic<uint32_t> g_crashed_thread{0};
 
 #ifdef _WIN32
 
@@ -75,9 +76,18 @@ void MakeMessages() {
   g_open_folder = L"explorer.exe /select,\"" + (root / L"Madden 25.exe").wstring() + L"\"";
 }
 
-// The engine has written its report to the log and lets no second thread get here.
+// A crash often breaks other threads too. Only the first may go on, because the end of another one would end the
+// program while the snapshot is written or the message is open.
+void KeepFirstThread() {
+  uint32_t first = 0;
+  if (!g_crashed_thread.compare_exchange_strong(first, GetCurrentThreadId()) && first != GetCurrentThreadId())
+    Sleep(INFINITE);
+}
+
+// The engine has written its report to the log.
 void OnCrash(EXCEPTION_POINTERS* exception) {
-  if (g_crashed.exchange(true)) return;
+  static bool done = false;
+  if (std::exchange(done, true)) return;
   g_request.thread = GetCurrentThreadId();
   g_request.exception = exception;
   if (const auto game = rex::ppc::GetBoundThread(); game.ctx) {
@@ -105,6 +115,7 @@ void OnCrash(EXCEPTION_POINTERS* exception) {
 }
 
 LONG WINAPI OnException(EXCEPTION_POINTERS* exception) {
+  KeepFirstThread();
   // A C++ exception does not come back from here. It ends in abort, below.
   const LONG result = g_engine_filter ? g_engine_filter(exception) : EXCEPTION_CONTINUE_SEARCH;
   OnCrash(exception);
@@ -112,12 +123,15 @@ LONG WINAPI OnException(EXCEPTION_POINTERS* exception) {
 }
 
 void __cdecl OnAbort(int signal) {
+  // Windows takes the handler away each time it is used.
+  std::signal(SIGABRT, OnAbort);
+  KeepFirstThread();
   if (g_engine_abort != SIG_DFL && g_engine_abort != SIG_IGN) g_engine_abort(signal);
   static CONTEXT context;
   static EXCEPTION_RECORD record;
   static EXCEPTION_POINTERS pointers{&record, &context};
   // A second abort on this thread must not change what the first one saved.
-  if (!g_crashed) {
+  if (!record.ExceptionCode) {
     RtlCaptureContext(&context);
     record.ExceptionCode = 0x40000015;  // STATUS_FATAL_APP_EXIT
     record.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
@@ -135,7 +149,7 @@ void __cdecl OnAbort(int signal) {
 
 rex::Result<void> RegisterCrashSettings(rex::SettingsRegistry& settings) { return settings.Register(Settings()); }
 
-bool HasCrashed() { return g_crashed; }
+bool HasCrashed() { return g_crashed_thread != 0; }
 
 void InstallCrashHelp([[maybe_unused]] bool show_message) {
 #ifdef _WIN32
