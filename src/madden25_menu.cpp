@@ -39,7 +39,7 @@ class MenuSettings final : public rex::SettingOwner {
   REX_SETTING(bool, show_details, false, "With show_fps, also show a graph and what holds the frame rate back");
   REX_SETTING(bool, logo_tag, true, "Adds \"PC PORT\" to the logo of the title screen");
   REX_SETTING(std::string, button_pictures, "auto", "The buttons that the game shows: auto, xbox, playstation or nintendo");
-  REX_SETTING(bool, achievement_sound, true, "Play a sound when an achievement unlocks");
+  REX_SETTING(bool, achievement_sound, false, "Play a sound when an achievement unlocks");
   REX_SETTING(std::filesystem::path, launcher_file, "",
               "The launcher's settings file, where the menu saves the resolution and display mode",
               rex::kInitOnly);
