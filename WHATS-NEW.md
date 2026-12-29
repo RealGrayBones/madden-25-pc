@@ -20,6 +20,7 @@ This version has a new launcher, makes 120 FPS much steadier, and adds mods and 
 
 - Matches at 120 FPS are much steadier, and 60 FPS uses less of your processor in menus.
 - F1 also closes the options menu now.
+- The achievement sound is off unless you turn it on with F1, because RecompLauncher plays its own.
 - You can stop a build, and the next one goes on from there.
 
 ## Fixed

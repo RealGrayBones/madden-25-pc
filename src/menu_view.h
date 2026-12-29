@@ -26,7 +26,7 @@ struct State {
   int keyboard = 0;
   int sound = 1;
   int background_sound = 1;
-  int achievement_sound = 1;
+  int achievement_sound = 0;
   int discord = -1;  // Off, on. -1 hides it.
   bool operator==(const State&) const = default;
 };
