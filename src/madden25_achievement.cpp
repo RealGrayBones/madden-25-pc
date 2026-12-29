@@ -1,8 +1,12 @@
 #include "madden25_achievement.h"
 
+#include <algorithm>
 #include <atomic>
+#include <iterator>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include <rex/kernel/title_runtime.h>
 #include <rex/logging/log_category.h>
@@ -54,7 +58,20 @@ void Play() {
 }
 #endif
 
+// The same as $Unavailable in tools\common.ps1, which says why.
+constexpr uint32_t kUnavailable[] = {147, 176, 177, 180, 181, 188, 198, 202, 203, 205,
+                                     206, 207, 208, 213, 214, 215, 224, 228, 229, 230};
+
 }  // namespace
+
+void RemoveUnavailableAchievements(rex::kernel::TitleRuntime& title) {
+  auto& manager = title.GetAchievementManager();
+  auto list = manager.ListAchievements();
+  std::erase_if(list, [](const auto& achievement) {
+    return std::ranges::find(kUnavailable, achievement.id) != std::end(kUnavailable);
+  });
+  manager.ReplaceAchievements(std::move(list));
+}
 
 void StartAchievementSound([[maybe_unused]] rex::kernel::TitleRuntime& title,
                            [[maybe_unused]] rex::SettingsRegistry& settings) {

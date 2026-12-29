@@ -57,6 +57,7 @@ class Madden25App : public rex::app::TitleApp {
     // Before the key icons, which begin to look at the textures.
     madden25::StartTextures();
     if (settings_) madden25::StartKeyIcons(*settings_);
+    madden25::RemoveUnavailableAchievements(title);
     if (settings_) madden25::StartAchievementSound(title, *settings_);
     madden25::StartRecompLauncher(title);
     madden25::StartFreezeReport();

@@ -64,16 +64,24 @@ class Pipe {
 #ifdef _WIN32
   bool Open(const std::string& name) {
     pipe_ = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    return IsOpen();
+    if (!IsOpen()) return false;
+    // A write that waits could wait for RecompLauncher while that waits for us to read.
+    DWORD mode = PIPE_READMODE_BYTE | PIPE_NOWAIT;
+    if (SetNamedPipeHandleState(pipe_, &mode, nullptr, nullptr)) return true;
+    Close();
+    return false;
   }
   bool IsOpen() const { return pipe_ != INVALID_HANDLE_VALUE; }
   void Close() {
     if (IsOpen()) CloseHandle(pipe_);
     pipe_ = INVALID_HANDLE_VALUE;
   }
-  bool Write(std::string_view data) {
+  // Sends what fits now, and takes it off data. Does not wait. False when the connection is gone.
+  bool Write(std::string_view& data) {
     DWORD sent = 0;
-    return WriteFile(pipe_, data.data(), static_cast<DWORD>(data.size()), &sent, nullptr) && sent == data.size();
+    if (!WriteFile(pipe_, data.data(), static_cast<DWORD>(data.size()), &sent, nullptr)) return false;
+    data.remove_prefix(sent);
+    return true;
   }
   // Adds what has arrived. Does not wait. False when the connection is gone.
   bool Read(std::string& input) {
@@ -107,8 +115,11 @@ class Pipe {
     if (IsOpen()) close(pipe_);
     pipe_ = -1;
   }
-  bool Write(std::string_view data) {
-    return send(pipe_, data.data(), data.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(data.size());
+  bool Write(std::string_view& data) {
+    const ssize_t sent = send(pipe_, data.data(), data.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
+    if (sent < 0) return errno == EAGAIN || errno == EWOULDBLOCK;
+    data.remove_prefix(static_cast<size_t>(sent));
+    return true;
   }
   bool Read(std::string& input) {
     char data[4096];
@@ -140,13 +151,6 @@ class Link {
       stop_ = true;
     }
     wake_.notify_all();
-#ifdef _WIN32
-    // The last lines get a moment. After that this ends a write that hangs, so the game can always close.
-    for (int i = 0; !done_; ++i) {
-      if (i >= 100) CancelSynchronousIo(static_cast<HANDLE>(thread_.native_handle()));
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-#endif
     thread_.join();
   }
 
@@ -167,39 +171,61 @@ class Link {
     using Clock = std::chrono::steady_clock;
     Pipe pipe;
     std::string input;
+    std::string line;       // being sent now
+    std::string_view rest;  // the part of it that is still to go
+    bool greeting = false;  // line is start_, and not from lines_
     Clock::time_point next_try{};
+    Clock::time_point give_up = Clock::time_point::max();
     for (;;) {
       if (!pipe.IsOpen() && Clock::now() >= next_try) {
         next_try = Clock::now() + std::chrono::seconds(2);
-        input.clear();
         if (pipe.Open(session_)) {
-          if (pipe.Write(start_)) connected_ = true;
-          else pipe.Close();
+          input.clear();
+          line = start_;
+          rest = line;
+          greeting = true;
         }
       }
       if (pipe.IsOpen() && !pipe.Read(input)) pipe.Close();
       for (size_t end; (end = input.find('\n')) != std::string::npos; input.erase(0, end + 1)) {
-        const std::string_view line = std::string_view(input).substr(0, end);
-        if (line.find("\"quiet\"") != std::string_view::npos) quiet_ = true;
+        if (std::string_view(input).substr(0, end).find("\"quiet\"") != std::string_view::npos) quiet_ = true;
       }
       // Longer than any message that matters here.
       if (input.size() > 1024 * 1024) input.clear();
+      if (pipe.IsOpen() && !rest.empty() && !pipe.Write(rest)) pipe.Close();
 
       std::unique_lock lock(mutex_);
-      while (pipe.IsOpen() && !lines_.empty()) {
-        const std::string line = lines_.front();
-        lock.unlock();
-        const bool sent = pipe.Write(line);
-        lock.lock();
-        // A line that did not arrive goes again on the next connection. Twice does no harm.
-        if (sent) lines_.pop_front();
-        else pipe.Close();
+      if (!pipe.IsOpen()) {
+        // A line that did not arrive is still in lines_, and goes again on the next connection. Twice does no harm.
+        rest = {};
+      } else if (rest.empty()) {
+        if (greeting) {
+          greeting = false;
+          connected_ = true;
+        } else if (!line.empty()) {
+          lines_.pop_front();
+        }
+        line.clear();
+        if (!lines_.empty()) {
+          line = lines_.front();
+          rest = line;
+          continue;
+        }
       }
-      if (stop_) break;
-      if (pipe.IsOpen()) wake_.wait_for(lock, std::chrono::milliseconds(250), [this] { return stop_ || !lines_.empty(); });
-      else wake_.wait_for(lock, std::chrono::milliseconds(250), [this] { return stop_; });
+      // The last lines get half a second, so the game always closes soon.
+      if (stop_) {
+        if (!pipe.IsOpen() || rest.empty()) break;
+        if (give_up == Clock::time_point::max()) give_up = Clock::now() + std::chrono::milliseconds(500);
+        if (Clock::now() >= give_up) break;
+      }
+      if (!rest.empty()) {
+        lock.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      } else {
+        const bool open = pipe.IsOpen();
+        wake_.wait_for(lock, std::chrono::milliseconds(250), [&] { return stop_ || (open && !lines_.empty()); });
+      }
     }
-    done_ = true;
   }
 
   const std::string session_;
@@ -208,7 +234,6 @@ class Link {
   std::condition_variable wake_;
   std::deque<std::string> lines_;
   bool stop_ = false;
-  std::atomic<bool> done_{false};
   std::atomic<bool> quiet_{false};
   std::atomic<bool> connected_{false};
   std::thread thread_;
