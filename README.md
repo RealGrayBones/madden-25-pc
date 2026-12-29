@@ -189,7 +189,7 @@ The launcher has the main settings. Press **F1** in the game for the same ones a
 
 | Key | What it opens |
 |---|---|
-| F1 | Options |
+| F1 | Options. Press it again to close them |
 | F4 | Every setting of the engine. A wrong one can break the picture |
 | F7 | Achievements |
 

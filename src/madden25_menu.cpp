@@ -145,9 +145,9 @@ void UpdateFpsCounter(rex::ui::IUISystem& ui) {
   ui.AddDialog(std::make_unique<FpsCounter>());
 }
 
-class Menu final : public rex::ui::DialogBase {
+class Menu final : public rex::ui::DialogBase, private rex::ui::IUIEventListener {
  public:
-  explicit Menu(rex::ui::IUISystem& ui) : ui_(ui) { view_.SetFonts(g_font, g_bold); }
+  explicit Menu(rex::ui::IUISystem& ui) : ui_(ui), listening_(ui.AddEventListener(*this)) { view_.SetFonts(g_font, g_bold); }
 
   bool WantsExclusiveInput() const override { return true; }
 
@@ -155,9 +155,11 @@ class Menu final : public rex::ui::DialogBase {
     view_.Reset();
     problem_.clear();
     waiting_ = waiting_button_ = -1;
+    let_go_ = close_ = false;
   }
 
   bool Draw(ImGuiIO& io) override {
+    if (close_) return false;
     if (view_.ShowsControls()) {
       DrawControls();
       // The key that a control waits for must not also move through the menu.
@@ -199,6 +201,24 @@ class Menu final : public rex::ui::DialogBase {
   }
 
  private:
+  void OnUIEvent(const rex::ui::UIEvent&) override {}
+
+  // The engine opens the menu with F1, but does not see the key while the menu has the keyboard. It always passes on
+  // that a key is let go: the first time is still the press that opened the menu, the second time closes it.
+  void OnInputEvent(rex::InputEvent& event) override {
+    using Type = rex::InputEvent::Type;
+    const bool up = event.type == Type::kKeyUp;
+    if (!up && !(event.type == Type::kKeyDown && event.repeat)) return;
+    rex::hid::IInputSystem* input = REX_INPUT();
+    if (!input) return;
+    const auto chord = input->ParseKeyChord(Get("ui.bind.menu"));
+    if (!chord || chord->key != event.key) return;
+    if (!up)
+      event.handled = true;  // Held down, it must not open and close the menu over and over.
+    else if (std::exchange(let_go_, true))
+      close_ = true;
+  }
+
   static bool HasLauncher() { return !Own().launcher_file.Get().empty(); }
 
   static std::string GetBindName(size_t control) { return std::string("hid.keybind_") + controls::kControls[control].bind; }
@@ -459,6 +479,8 @@ class Menu final : public rex::ui::DialogBase {
   }
 
   rex::ui::IUISystem& ui_;
+  bool let_go_ = false;  // The key that opened the menu is up again
+  bool close_ = false;
   menu::View view_;
   // What the game started with. Kept when the menu closes.
   static inline bool started_ = false;
@@ -472,6 +494,7 @@ class Menu final : public rex::ui::DialogBase {
   std::string picked_;
   int waiting_button_ = -1;         // The control that gets the next button of the controller
   std::array<bool, controls::kCount> held_buttons_{};
+  rex::ScopeGuard listening_;       // Last, so that no event comes before the rest is ready
 };
 
 std::unique_ptr<rex::ui::IDialog> CreateMenu(rex::ui::IUISystem& ui) {
