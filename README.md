@@ -229,7 +229,8 @@ Find and share packs in the mod sharing channel on the [Discord server](https://
 your play time, or the menu you are in. You can turn it off in the F1 menu.
 
 **Achievements:** the game's own achievements unlock with a popup and a sound (F1 turns it off) and are saved in `user\achievements\`. Their
-names and icons are read from your ISO and stay on your PC.
+names and icons are read from your ISO. If you start the game from RecompLauncher, it is told the list and what you unlock, so that
+it can show them. RecompLauncher can keep them online with your account there. Otherwise they stay on your PC.
 
 ## Community
 

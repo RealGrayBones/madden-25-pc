@@ -9,6 +9,8 @@
 #include <rex/settings_registry.h>
 #include <rex/xam/achievement_manager.h>
 
+#include "madden25_recomplauncher.h"
+
 #ifdef _WIN32
 #include <windows.h>
 #include <mmsystem.h>
@@ -60,6 +62,7 @@ void StartAchievementSound([[maybe_unused]] rex::kernel::TitleRuntime& title,
   g_listener = title.GetAchievementManager().RegisterNotificationCallback([&settings](const rex::xam::AchievementEvent&) {
     if (!IsOn(settings, "madden25.achievement_sound") || IsOn(settings, "apu.mute")) return;
     if (IsOn(settings, "apu.mute_unfocused") && !IsInFront()) return;
+    if (HasRecompLauncherMessage()) return;
     // Several can unlock at once. One sound is enough then.
     static std::atomic<bool> playing{false};
     if (playing.exchange(true)) return;

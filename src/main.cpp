@@ -13,6 +13,7 @@
 #include "madden25_freeze.h"
 #include "madden25_keys.h"
 #include "madden25_menu.h"
+#include "madden25_recomplauncher.h"
 #include "madden25_replay.h"
 #include "madden25_status.h"
 #include "madden25_textures.h"
@@ -57,12 +58,14 @@ class Madden25App : public rex::app::TitleApp {
     madden25::StartTextures();
     if (settings_) madden25::StartKeyIcons(*settings_);
     if (settings_) madden25::StartAchievementSound(title, *settings_);
+    madden25::StartRecompLauncher(title);
     madden25::StartFreezeReport();
     return TitleApp::OnTitleLaunch(title);
   }
 
   void OnTitleUnload(rex::kernel::TitleRuntime& title) override {
     madden25::StopAchievementSound();
+    madden25::StopRecompLauncher();
     TitleApp::OnTitleUnload(title);
   }
 
