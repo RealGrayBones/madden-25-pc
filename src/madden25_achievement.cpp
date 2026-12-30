@@ -23,6 +23,9 @@
 namespace madden25 {
 namespace {
 
+rex::ScopeGuard g_listener;
+
+#ifdef _WIN32
 // Made for this project. It is not from the game, Xbox or Steam.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpragmas"
@@ -33,14 +36,11 @@ constexpr unsigned char kSound[] = {
 };
 #pragma clang diagnostic pop
 
-rex::ScopeGuard g_listener;
-
 bool IsOn(rex::SettingsRegistry& settings, const char* name) {
   const auto found = settings.Find(name);
   return found && (*found)->GetText() == "true";
 }
 
-#ifdef _WIN32
 bool IsInFront() {
   DWORD process = 0;
   GetWindowThreadProcessId(GetForegroundWindow(), &process);

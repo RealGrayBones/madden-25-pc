@@ -1,0 +1,433 @@
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp b/src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp
+index d06b009..b61c223 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp
+@@ -2041,13 +2041,51 @@ void SPIRVShaderTranslator::SampleTexture(spv::Builder::TextureParameters& textu
+     spv::Id sign_result;
+     {
+       spv::Id image = i ? image_signed : image_unsigned;
++      spv::Builder::TextureParameters image_texture_parameters = texture_parameters;
++      spv::ImageOperandsMask image_image_operands_mask = image_operands_mask;
++      if ((image_operands_mask & spv::ImageOperandsGradMask) &&
++          builder_->getTypeDimensionality(builder_->getTypeId(image)) == spv::Dim3D) {
++        // On an NVIDIA driver, one pixel of each quad got wrong components when a 3D image was
++        // sampled with explicit gradients. 3D filtering is isotropic, so the level of detail
++        // calculated from the same gradients selects the same mip levels and filter.
++        image_texture_parameters.sampler = image;
++        image_texture_parameters.coords = spv::NoResult;
++        image_texture_parameters.lod = const_int_0_;
++        spv::Id image_size = builder_->createUnaryOp(
++            spv::OpConvertSToF, type_float3,
++            builder_->createTextureQueryCall(spv::OpImageQuerySizeLod, image_texture_parameters,
++                                             false));
++        spv::Id gradient_lengths_squared[2];
++        for (u32 j = 0; j < 2; ++j) {
++          spv::Id gradient_texels = builder_->createBinOp(
++              spv::OpFMul, type_float3, j ? texture_parameters.gradY : texture_parameters.gradX,
++              image_size);
++          gradient_lengths_squared[j] =
++              builder_->createBinOp(spv::OpDot, type_float, gradient_texels, gradient_texels);
++        }
++        // The clamp keeps the logarithm finite for constant coordinates.
++        spv::Id gradient_length_squared = builder_->CreateTriBuiltinCall(
++            type_float, ext_inst_glsl_std_450_, GLSLstd450NClamp,
++            builder_->CreateBinBuiltinCall(type_float, ext_inst_glsl_std_450_, GLSLstd450NMax,
++                                           gradient_lengths_squared[0],
++                                           gradient_lengths_squared[1]),
++            builder_->makeFloatConstant(1.0e-30f), builder_->makeFloatConstant(1.0e30f));
++        image_texture_parameters.lod = builder_->createBinOp(
++            spv::OpFMul, type_float, builder_->makeFloatConstant(0.5f),
++            builder_->CreateUnaryBuiltinCall(type_float, ext_inst_glsl_std_450_, GLSLstd450Log2,
++                                             gradient_length_squared));
++        image_texture_parameters.coords = texture_parameters.coords;
++        image_texture_parameters.gradX = spv::NoResult;
++        image_texture_parameters.gradY = spv::NoResult;
++        image_image_operands_mask = spv::ImageOperandsLodMask;
++      }
+       // OpSampledImage must be in the same block as its use.
+-      texture_parameters.sampler = builder_->createBinOp(
++      image_texture_parameters.sampler = builder_->createBinOp(
+           spv::OpSampledImage, builder_->makeSampledImageType(builder_->getTypeId(image)), image,
+           sampler);
+       sign_result =
+           builder_->createTextureCall(spv::NoPrecision, type_float4, false, false, false, false,
+-                                      false, texture_parameters, image_operands_mask);
++                                      false, image_texture_parameters, image_image_operands_mask);
+     }
+     sign_if.MakeEndIf();
+     (i ? result_signed_out : result_unsigned_out) =
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 462ef01..3447471 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -839,6 +839,12 @@ bool VulkanCommandProcessor::SetupContext() {
+         "emulator, reducing to {}x{}",
+         draw_resolution_scale_x, draw_resolution_scale_y);
+   }
++  if (GetGraphicsDriver().IsResolutionScaleThreeHalves()) {
++    // Only Direct3D 12 has the shaders for 3/2. The next whole scale does not look worse.
++    REXGPU_INFO("The Vulkan driver draws at 2x2 instead of a resolution scale of 3/2");
++    draw_resolution_scale_x = 2;
++    draw_resolution_scale_y = 2;
++  }
+   if (draw_resolution_scale_x > 1 || draw_resolution_scale_y > 1) {
+     REXGPU_WARN(
+         "Vulkan draw resolution scaling is experimental and may not affect all "
+@@ -4220,181 +4226,88 @@ bool VulkanCommandProcessor::IssueCopyReadbackResolvePath() {
+     return true;
+   };
+ 
+-  bool is_scaled = texture_cache_->IsDrawResolutionScaled();
++  const bool is_scaled = texture_cache_->IsDrawResolutionScaled();
+   u64 resolve_key = BuildReadbackResolveKey(written_address, written_length);
+-  ReadbackBuffer& readback = readback_buffers_[resolve_key];
+-  readback.last_used_frame = frame_current_;
+-  u32 write_index = readback.current_index;
+-  u32 readback_size = AlignReadbackBufferSize(written_length);
+-  if (!acquire_readback_slot(readback, write_index, readback_size)) {
+-    return true;
+-  }
+-
+-  if (is_scaled) {
+-    if (!resolve_downscale_pipeline_ || !resolve_downscale_pipeline_layout_) {
+-      return true;
+-    }
+-
+-    xenos::reg::RB_COPY_DEST_INFO copy_dest_info =
+-        register_file_->Get<xenos::reg::RB_COPY_DEST_INFO>();
+-    const xenos::FormatInfo* format_info =
+-        xenos::FormatInfo::Get(static_cast<u32>(copy_dest_info.copy_dest_format));
+-    u32 bits_per_pixel = format_info->bits_per_pixel;
+-    if (bits_per_pixel != 8 && bits_per_pixel != 16 && bits_per_pixel != 32 &&
+-        bits_per_pixel != 64) {
+-      return true;
+-    }
+-
+-    u32 pixel_size_log2;
+-    if (!rex::bit_scan_forward(bits_per_pixel >> 3, &pixel_size_log2)) {
+-      return true;
+-    }
+-    u32 tile_size_1x = 32 * 32 * (static_cast<u32>(1) << pixel_size_log2);
+-    u32 tile_count = written_length / tile_size_1x;
+-    if (!tile_count) {
+-      return true;
+-    }
+-
+-    u64 scaled_start = 0, scaled_length = 0;
+-    if (!texture_cache_->GetScaledResolveRange(written_address, written_length, 0, scaled_start,
+-                                               scaled_length)) {
+-      return true;
+-    }
+-    if (!scaled_length) {
+-      return true;
+-    }
+-
+-    VkBuffer scaled_resolve_buffer = texture_cache_->GetScaledResolveBuffer();
+-    if (scaled_resolve_buffer == VK_NULL_HANDLE || scaled_start > static_cast<u64>(UINT32_MAX)) {
++  if (readback_mode == ReadbackResolveMode::kAuto) {
++    const auto destination = register_file_->Get<xenos::reg::RB_COPY_DEST_PITCH>();
++    const bool screen_shaped =
++        u32{destination.copy_dest_pitch} * 9 == u32{destination.copy_dest_height} * 16;
++    const u64 image = ResolveRecurrence::MakeKey(written_address, destination.copy_dest_pitch,
++                                                 destination.copy_dest_height);
++    if (!resolve_recurrence_.ShouldRead(image, frame_current_, screen_shaped)) {
++      if (is_scaled) {
++        // Shared memory does not have the result, so an unscaled use must not take it as current.
++        shared_memory_->ReloadRange(written_address, written_length);
++      }
+       return true;
+     }
++  }
+ 
+-    u32 downscale_buffer_size = AlignReadbackBufferSize(written_length);
+-    if (downscale_buffer_size > resolve_downscale_buffer_size_) {
+-      VkBuffer new_buffer = VK_NULL_HANDLE;
+-      VkDeviceMemory new_memory = VK_NULL_HANDLE;
+-      if (!gpu::vulkan::objects::CreateDedicatedAllocationBuffer(
+-              vulkan_device, downscale_buffer_size,
+-              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+-              gpu::vulkan::objects::MemoryPurpose::kDeviceLocal, new_buffer, new_memory)) {
+-        REXGPU_FAIL(true, "Failed to create a {} MB Vulkan resolve downscale buffer",
+-                    downscale_buffer_size >> 20);
+-      }
+-      if (resolve_downscale_buffer_ != VK_NULL_HANDLE ||
+-          resolve_downscale_buffer_memory_ != VK_NULL_HANDLE) {
+-        if (!AwaitAllQueueOperationsCompletion()) {
+-          dfn.vkDestroyBuffer(device, new_buffer, nullptr);
+-          dfn.vkFreeMemory(device, new_memory, nullptr);
+-          return true;
+-        }
+-        if (resolve_downscale_buffer_ != VK_NULL_HANDLE) {
+-          dfn.vkDestroyBuffer(device, resolve_downscale_buffer_, nullptr);
+-        }
+-        if (resolve_downscale_buffer_memory_ != VK_NULL_HANDLE) {
+-          dfn.vkFreeMemory(device, resolve_downscale_buffer_memory_, nullptr);
+-        }
+-      }
+-      resolve_downscale_buffer_ = new_buffer;
+-      resolve_downscale_buffer_memory_ = new_memory;
+-      resolve_downscale_buffer_size_ = downscale_buffer_size;
+-    }
+-    if (resolve_downscale_buffer_ == VK_NULL_HANDLE) {
++  // With draw resolution scaling the whole scaled range is copied, and DownscaleResolveRegion below
++  // takes one host pixel for each guest pixel that the resolve wrote.
++  ResolveRegion region;
++  u32 pixel_size = 0;
++  u32 copy_length = written_length;
++  u64 copy_start = written_address;
++  if (is_scaled) {
++    const xenos::FormatInfo* format_info = xenos::FormatInfo::Get(
++        static_cast<u32>(register_file_->Get<xenos::reg::RB_COPY_DEST_INFO>().copy_dest_format));
++    const u32 bits_per_pixel = format_info->bits_per_pixel;
++    u64 scaled_length = 0;
++    if ((bits_per_pixel != 8 && bits_per_pixel != 16 && bits_per_pixel != 32 &&
++         bits_per_pixel != 64) ||
++        texture_cache_->GetScaledResolveBuffer() == VK_NULL_HANDLE ||
++        !texture_cache_->GetScaledResolveRange(written_address, written_length, 0, copy_start,
++                                               scaled_length) ||
++        !scaled_length || scaled_length > (u64{1} << 31)) {
+       return true;
+     }
++    pixel_size = bits_per_pixel >> 3;
++    copy_length = static_cast<u32>(scaled_length);
+ 
+-    VkDescriptorSet descriptor_set = AllocateSingleTransientDescriptor(
+-        SingleTransientDescriptorLayout::kStorageBufferPairCompute);
+-    if (descriptor_set == VK_NULL_HANDLE) {
++    // The resolve above used the same registers. The two flags only change the exponent bias.
++    draw_state::ResolveRequest resolve_info;
++    if (!draw_state::GetResolveInfo(GetXenosSettings(), *register_file_, physical_memory_,
++                                    texture_cache_->GetDrawScaleX(),
++                                    texture_cache_->GetDrawScaleY(), false, false, resolve_info)) {
+       return true;
+     }
++    const auto& coordinates = resolve_info.copy_dest_coordinate_info;
++    region.base = resolve_info.copy_dest_base;
++    region.x = coordinates.offset_x_div_8 << xenos::kResolveAlignmentPixelsLog2;
++    region.y = coordinates.offset_y_div_8 << xenos::kResolveAlignmentPixelsLog2;
++    region.width = resolve_info.coordinate_info.width_div_8 << xenos::kResolveAlignmentPixelsLog2;
++    region.height = resolve_info.height_div_8 << xenos::kResolveAlignmentPixelsLog2;
++    region.pitch = coordinates.pitch_aligned_div_32 << xenos::kTextureTileWidthHeightLog2;
++    region.is_3d = static_cast<bool>(resolve_info.copy_dest_info.copy_dest_array);
++    region.texture_height = coordinates.height_aligned_div_32 << xenos::kTextureTileWidthHeightLog2;
++    region.layer = resolve_info.copy_dest_info.copy_dest_layer;
++  }
+ 
+-    VkDescriptorBufferInfo buffer_infos[2] = {};
+-    buffer_infos[0].buffer = scaled_resolve_buffer;
+-    buffer_infos[0].offset = 0;
+-    buffer_infos[0].range = VK_WHOLE_SIZE;
+-    buffer_infos[1].buffer = resolve_downscale_buffer_;
+-    buffer_infos[1].offset = 0;
+-    buffer_infos[1].range = written_length;
+-
+-    VkWriteDescriptorSet descriptor_writes[2] = {};
+-    for (u32 i = 0; i < 2; ++i) {
+-      descriptor_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+-      descriptor_writes[i].dstSet = descriptor_set;
+-      descriptor_writes[i].dstBinding = i;
+-      descriptor_writes[i].descriptorCount = 1;
+-      descriptor_writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+-      descriptor_writes[i].pBufferInfo = &buffer_infos[i];
+-    }
+-    dfn.vkUpdateDescriptorSets(device, 2, descriptor_writes, 0, nullptr);
++  ReadbackBuffer& readback = readback_buffers_[resolve_key];
++  readback.last_used_frame = frame_current_;
++  u32 write_index = readback.current_index;
++  u32 readback_size = AlignReadbackBufferSize(copy_length);
++  if (!acquire_readback_slot(readback, write_index, readback_size)) {
++    return true;
++  }
+ 
++  if (is_scaled) {
+     texture_cache_->UseScaledResolveBufferForRead();
+-    SubmitBarriers(true);
+-
+-    VkBufferMemoryBarrier pre_barrier = {};
+-    pre_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+-    pre_barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+-    pre_barrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+-    pre_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+-    pre_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+-    pre_barrier.buffer = resolve_downscale_buffer_;
+-    pre_barrier.offset = 0;
+-    pre_barrier.size = written_length;
+-    deferred_command_buffer_.CmdVkPipelineBarrier(
+-        VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &pre_barrier, 0, nullptr);
+-
+-    BindExternalComputePipeline(resolve_downscale_pipeline_);
+-
+-    ResolveDownscaleConstants constants;
+-    constants.scale_x = texture_cache_->GetDrawResolutionScaleX();
+-    constants.scale_y = texture_cache_->GetDrawResolutionScaleY();
+-    constants.pixel_size_log2 = pixel_size_log2;
+-    constants.tile_count = tile_count;
+-    constants.source_offset_bytes = static_cast<u32>(scaled_start);
+-    constants.half_pixel_offset = (GetXenosSettings().readback_resolve_half_pixel_offset.Get() &&
+-                                   (constants.scale_x > 1 || constants.scale_y > 1))
+-                                      ? 1u
+-                                      : 0u;
+-    deferred_command_buffer_.CmdVkPushConstants(resolve_downscale_pipeline_layout_,
+-                                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+-                                                &constants);
+-    deferred_command_buffer_.CmdVkBindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE,
+-                                                     resolve_downscale_pipeline_layout_, 0, 1,
+-                                                     &descriptor_set, 0, nullptr);
+-    deferred_command_buffer_.CmdVkDispatch(tile_count, 1, 1);
+-
+-    VkBufferMemoryBarrier downscale_barrier = {};
+-    downscale_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+-    downscale_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+-    downscale_barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+-    downscale_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+-    downscale_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+-    downscale_barrier.buffer = resolve_downscale_buffer_;
+-    downscale_barrier.offset = 0;
+-    downscale_barrier.size = written_length;
+-    deferred_command_buffer_.CmdVkPipelineBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+-                                                  VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1,
+-                                                  &downscale_barrier, 0, nullptr);
+-
+-    VkBufferCopy readback_region = {};
+-    readback_region.srcOffset = 0;
+-    readback_region.dstOffset = 0;
+-    readback_region.size = written_length;
+-    deferred_command_buffer_.CmdVkCopyBuffer(resolve_downscale_buffer_,
+-                                             readback.buffers[write_index], 1, &readback_region);
+   } else {
+     shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
+-    SubmitBarriers(true);
+-
+-    VkBufferCopy readback_region = {};
+-    readback_region.srcOffset = written_address;
+-    readback_region.dstOffset = 0;
+-    readback_region.size = written_length;
+-    deferred_command_buffer_.CmdVkCopyBuffer(shared_memory_->GetBuffer(),
+-                                             readback.buffers[write_index], 1, &readback_region);
+   }
++  SubmitBarriers(true);
++
++  VkBufferCopy readback_region = {};
++  readback_region.srcOffset = copy_start;
++  readback_region.dstOffset = 0;
++  readback_region.size = copy_length;
++  deferred_command_buffer_.CmdVkCopyBuffer(
++      is_scaled ? texture_cache_->GetScaledResolveBuffer() : shared_memory_->GetBuffer(),
++      readback.buffers[write_index], 1, &readback_region);
+ 
+-  PushBufferMemoryBarrier(readback.buffers[write_index], 0, written_length,
++  PushBufferMemoryBarrier(readback.buffers[write_index], 0, copy_length,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                           VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT);
+ 
+@@ -4409,7 +4322,7 @@ bool VulkanCommandProcessor::IssueCopyReadbackResolvePath() {
+ 
+   bool is_cache_miss = false;
+   if (use_delayed_sync && (readback.buffers[read_index] == VK_NULL_HANDLE ||
+-                           written_length > readback.sizes[read_index] ||
++                           copy_length > readback.sizes[read_index] ||
+                            readback.mapped_data[read_index] == nullptr)) {
+     is_cache_miss = true;
+     read_index = write_index;
+@@ -4420,7 +4333,7 @@ bool VulkanCommandProcessor::IssueCopyReadbackResolvePath() {
+ 
+   bool should_copy = (readback_mode == ReadbackResolveMode::kSome) ? is_cache_miss : true;
+   if (should_copy && readback.buffers[read_index] != VK_NULL_HANDLE &&
+-      written_length <= readback.sizes[read_index] && readback.mapped_data[read_index] != nullptr) {
++      copy_length <= readback.sizes[read_index] && readback.mapped_data[read_index] != nullptr) {
+     VkMappedMemoryRange readback_memory_range = {};
+     readback_memory_range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+     readback_memory_range.memory = readback.memories[read_index];
+@@ -4429,8 +4342,18 @@ bool VulkanCommandProcessor::IssueCopyReadbackResolvePath() {
+     dfn.vkInvalidateMappedMemoryRanges(device, 1, &readback_memory_range);
+ 
+     u8* destination = GetPhysicalForWrite(physical_memory_, written_address, written_length);
+-    if (destination) {
+-      std::memcpy(destination, readback.mapped_data[read_index], written_length);
++    const u8* source = static_cast<const u8*>(readback.mapped_data[read_index]);
++    if (destination && !is_scaled) {
++      std::memcpy(destination, source, written_length);
++    } else if (destination) {
++      const bool center = GetXenosSettings().readback_resolve_half_pixel_offset.Get();
++      const u32 scale_x = texture_cache_->GetDrawResolutionScaleX();
++      const u32 scale_y = texture_cache_->GetDrawResolutionScaleY();
++      DownscaleResolveRegion(destination, source, written_address, written_length, region,
++                             pixel_size, scale_x, scale_y, center ? scale_x / 2 : 0,
++                             center ? scale_y / 2 : 0);
++      // Scaling leaves shared memory without the result, so load it from guest memory.
++      shared_memory_->ReloadRange(written_address, written_length);
+     }
+   }
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index bfecd5c..538a012 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -26,6 +26,8 @@
+ #include <rex/assert.h>
+ #include <rex/types.h>
+ #include "gpu/xenos/command_processor.h"
++#include "gpu/xenos/resolve_recurrence.h"
++#include "gpu/xenos/scaled_resolve_layout.h"
+ #include "gpu/xenos/pipeline/shader/spirv_translator.h"
+ #include <rex/utility.h>
+ #include <rex/xenos/register.h>
+@@ -735,6 +737,7 @@ class VulkanCommandProcessor : public CommandProcessor {
+     bool valid = false;
+   } active_occlusion_query_;
+   std::unordered_map<u64, ReadbackBuffer> readback_buffers_;
++  ResolveRecurrence resolve_recurrence_;
+   std::unordered_map<u64, ReadbackBuffer> memexport_readback_buffers_;
+ 
+ #ifdef REXGLUE_ENABLE_PERF_COUNTERS
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index fd3eb32..0e55624 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -1651,7 +1651,8 @@ VkFormat VulkanRenderTargetCache::GetColorVulkanFormat(
+                                              : VK_FORMAT_R8G8B8A8_UNORM;
+     case xenos::ColorRenderTargetFormat::k_2_10_10_10:
+     case xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10:
+-      return VK_FORMAT_A8B8G8R8_UNORM_PACK32;
++      // 8 bits for each component would lose the low bits when another format reads the memory.
++      return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+     case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
+     case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16:
+       return VK_FORMAT_R16G16B16A16_SFLOAT;
+diff --git a/src/gpu/xenos/vulkan/texture_cache.cpp b/src/gpu/xenos/vulkan/texture_cache.cpp
+index 11fe627..379c179 100644
+--- a/src/gpu/xenos/vulkan/texture_cache.cpp
++++ b/src/gpu/xenos/vulkan/texture_cache.cpp
+@@ -1995,7 +1995,8 @@ bool VulkanTextureCache::InitializeScaledResolveBuffer() {
+   buffer_create_info.pNext = nullptr;
+   buffer_create_info.flags = sparse_flags;
+   buffer_create_info.size = scaled_resolve_buffer_size_;
+-  buffer_create_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
++  // A readback copies from it.
++  buffer_create_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+   buffer_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+   buffer_create_info.queueFamilyIndexCount = 0;
+   buffer_create_info.pQueueFamilyIndices = nullptr;
+@@ -2031,7 +2032,8 @@ bool VulkanTextureCache::InitializeScaledResolveBuffer() {
+   if (scaled_resolve_buffer_ == VK_NULL_HANDLE) {
+     buffer_create_info.flags = 0;
+     if (!gpu::vulkan::objects::CreateDedicatedAllocationBuffer(
+-            vulkan_device, scaled_resolve_buffer_size_, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
++            vulkan_device, scaled_resolve_buffer_size_,
++            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+             gpu::vulkan::objects::MemoryPurpose::kDeviceLocal, scaled_resolve_buffer_,
+             scaled_resolve_buffer_memory_.emplace_back(), &scaled_resolve_buffer_memory_type_)) {
+       REXGPU_FAIL(false,
+@@ -2157,8 +2159,9 @@ bool VulkanTextureCache::AllocateScaledResolveBuffer(u64 start_scaled, u64 lengt
+ void VulkanTextureCache::GetScaledResolveUsageMasks(VkPipelineStageFlags& stage_mask_out,
+                                                     VkAccessFlags& access_mask_out,
+                                                     bool write) const {
+-  stage_mask_out = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+-  access_mask_out = VK_ACCESS_SHADER_READ_BIT;
++  // A read can also be the copy of a readback.
++  stage_mask_out = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
++  access_mask_out = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+   if (write) {
+     access_mask_out |= VK_ACCESS_SHADER_WRITE_BIT;
+   }

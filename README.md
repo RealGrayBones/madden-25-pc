@@ -57,6 +57,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - [Community](#community)
 - [FAQ](#faq)
 - [Building by hand](#building-by-hand)
+- [Linux](#linux)
 - [Credits](#credits)
 - [License](#license)
 
@@ -121,7 +122,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | RecompLauncher support | Works | [Listed on RecompLauncher](https://recomplauncher.com/game/madden-25-pc). Setup and achievements work there since 0.3.0 |
 | Ready-made engine download | Works | New in 0.2.2. The first setup no longer builds the engine |
 | Online play | TBD | H2H is very unlikely |
-| Linux | Not available | The launcher and scripts are made for Windows |
+| Linux | Experimental | Built from the source code, without the launcher. The first tester saw purple matches. A fix is in and waits for a test on Linux, see [Linux](#linux) |
 
 ## Tested PCs
 
@@ -325,6 +326,28 @@ The launcher runs these scripts from `tools\`. You can also run them in PowerShe
   [discord.com/developers](https://discord.com/developers/applications) and put its ID in
   `src/madden25_discord.cpp`.
 - `recomplauncher.json` describes the project for [RecompLauncher](https://recomplauncher.com).
+
+## Linux
+
+This is new, and only one person has tested it so far. If you try it, please open an issue or tell us on Discord how it went. There is no
+launcher for Linux, only a script for the terminal.
+
+You need a 64-bit PC, a graphics card with a Vulkan driver, about 20 GB of free space, your ISO, Python 3.11 or newer, and
+Clang 20 or newer with a few libraries. The script says what is missing, with a command to install it on Ubuntu, Debian, Fedora and Arch.
+
+```
+git clone https://github.com/RealGrayBones/madden-25-pc
+cd madden-25-pc
+./madden25.sh setup "/path/to/your.iso"
+./madden25.sh play
+```
+
+- The first setup builds the engine and the game, which can take an hour or more. It installs nothing.
+- `./madden25.sh set resolution 1440p` changes a setting. The others are `display`, `frame_rate` and `vsync`. F1 in the game works too.
+- 720p is the normal choice here. 1080p is drawn at 1440p, so it is as slow as that.
+- The achievement sound, the freeze report and the crash message are only made for Windows.
+- For a bug, attach the newest folder in `reports/` to your issue. It has names of your folders in it, and no game files.
+- To update, run `git pull` and then `./madden25.sh setup` again. Your saves are in `user/`, and nothing backs them up on Linux.
 
 ## Credits
 

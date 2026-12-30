@@ -50,7 +50,7 @@ void WriteReport(const std::filesystem::path& path, uint64_t frames) {
 }
 #endif
 
-void Watch(const std::filesystem::path& path) {
+void Watch([[maybe_unused]] const std::filesystem::path& path) {
   constexpr int kSeconds = 10, kMostReports = 3;
   uint64_t last = 0;
   int reports = 0;
@@ -76,8 +76,10 @@ void Watch(const std::filesystem::path& path) {
     lock.unlock();
 #ifdef _WIN32
     WriteReport(path, frames);
-#endif
     REXLOG_WARN("Freeze: the game has drawn nothing for {} seconds, see {}", kSeconds, path.filename().string());
+#else
+    REXLOG_WARN("Freeze: the game has drawn nothing for {} seconds, after {} frames", kSeconds, frames);
+#endif
     lock.lock();
   }
 }
