@@ -1,3 +1,61 @@
+diff --git a/src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp b/src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp
+index d06b009..b61c223 100644
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp
+@@ -2041,13 +2041,51 @@ void SPIRVShaderTranslator::SampleTexture(spv::Builder::TextureParameters& textu
+     spv::Id sign_result;
+     {
+       spv::Id image = i ? image_signed : image_unsigned;
++      spv::Builder::TextureParameters image_texture_parameters = texture_parameters;
++      spv::ImageOperandsMask image_image_operands_mask = image_operands_mask;
++      if ((image_operands_mask & spv::ImageOperandsGradMask) &&
++          builder_->getTypeDimensionality(builder_->getTypeId(image)) == spv::Dim3D) {
++        // On an NVIDIA driver, one pixel of each quad got wrong components when a 3D image was
++        // sampled with explicit gradients. 3D filtering is isotropic, so the level of detail
++        // calculated from the same gradients selects the same mip levels and filter.
++        image_texture_parameters.sampler = image;
++        image_texture_parameters.coords = spv::NoResult;
++        image_texture_parameters.lod = const_int_0_;
++        spv::Id image_size = builder_->createUnaryOp(
++            spv::OpConvertSToF, type_float3,
++            builder_->createTextureQueryCall(spv::OpImageQuerySizeLod, image_texture_parameters,
++                                             false));
++        spv::Id gradient_lengths_squared[2];
++        for (u32 j = 0; j < 2; ++j) {
++          spv::Id gradient_texels = builder_->createBinOp(
++              spv::OpFMul, type_float3, j ? texture_parameters.gradY : texture_parameters.gradX,
++              image_size);
++          gradient_lengths_squared[j] =
++              builder_->createBinOp(spv::OpDot, type_float, gradient_texels, gradient_texels);
++        }
++        // The clamp keeps the logarithm finite for constant coordinates.
++        spv::Id gradient_length_squared = builder_->CreateTriBuiltinCall(
++            type_float, ext_inst_glsl_std_450_, GLSLstd450NClamp,
++            builder_->CreateBinBuiltinCall(type_float, ext_inst_glsl_std_450_, GLSLstd450NMax,
++                                           gradient_lengths_squared[0],
++                                           gradient_lengths_squared[1]),
++            builder_->makeFloatConstant(1.0e-30f), builder_->makeFloatConstant(1.0e30f));
++        image_texture_parameters.lod = builder_->createBinOp(
++            spv::OpFMul, type_float, builder_->makeFloatConstant(0.5f),
++            builder_->CreateUnaryBuiltinCall(type_float, ext_inst_glsl_std_450_, GLSLstd450Log2,
++                                             gradient_length_squared));
++        image_texture_parameters.coords = texture_parameters.coords;
++        image_texture_parameters.gradX = spv::NoResult;
++        image_texture_parameters.gradY = spv::NoResult;
++        image_image_operands_mask = spv::ImageOperandsLodMask;
++      }
+       // OpSampledImage must be in the same block as its use.
+-      texture_parameters.sampler = builder_->createBinOp(
++      image_texture_parameters.sampler = builder_->createBinOp(
+           spv::OpSampledImage, builder_->makeSampledImageType(builder_->getTypeId(image)), image,
+           sampler);
+       sign_result =
+           builder_->createTextureCall(spv::NoPrecision, type_float4, false, false, false, false,
+-                                      false, texture_parameters, image_operands_mask);
++                                      false, image_texture_parameters, image_image_operands_mask);
+     }
+     sign_if.MakeEndIf();
+     (i ? result_signed_out : result_unsigned_out) =
 diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
 index 462ef01..3447471 100644
 --- a/src/gpu/xenos/vulkan/command_processor.cpp

@@ -263,7 +263,13 @@ nobody there has to build it again.
 - **Change:** the Vulkan driver uses the same rule for `auto`, and copies the scaled range and picks the pixels on the CPU with
   `DownscaleResolveRegion`. `resolution_scale_three_halves` draws at 2x2, because its shaders exist for Direct3D 12 only.
 - **Also:** images with 10 bits for each color (`k_2_10_10_10`) were kept with 8, unlike in Direct3D 12. That loses the low bits when the game reads
-  the same memory in another format. Found by reading the code after the first tester saw a purple picture. NOT known to be the cause of it.
+  the same memory in another format. Found by reading the code, not by a fault in the picture.
+- **Purple matches:** the first tester (RTX 4060) and an RTX 5070 Ti with `--gpu.driver=vulkan` on Windows showed matches in violet with dots.
+  The tone mapping shader reads a 3D color table with explicit gradients, and one pixel of every 2x2 block came back with two color channels at 0.
+  It looks like a fault in the NVIDIA driver, which is not proven. For 3D images, the shader now calculates the mip level from the same gradients
+  and reads with that level. On the RTX 5070 Ti, blocks with a bad pixel went from 92.3 % to 0.6 % (Direct3D 12: 0.4 %, from edges in the picture).
 - **Not in Vulkan:** 9, 13, 15, 18 and 19.
-- **Tests:** it builds on Ubuntu 24.04 with Clang 20. A tester got it running with a purple picture, cause unknown. The pixels above 720p are not checked.
-- **Files:** `src/gpu/xenos/vulkan/command_processor.*`, `texture_cache.cpp`, `render_target_cache.cpp`
+- **Tests:** it builds on Ubuntu 24.04 with Clang 20. The purple fix is checked with Vulkan on Windows, not on Linux yet.
+  The pixels above 720p are not checked.
+- **Files:** `src/gpu/xenos/vulkan/command_processor.*`, `texture_cache.cpp`, `render_target_cache.cpp`,
+  `src/gpu/xenos/pipeline/shader/spirv_translator_fetch.cpp`

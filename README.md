@@ -120,7 +120,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | RecompLauncher support | In Progress | The developer account is accepted. The project has not been submitted yet |
 | Ready-made engine download | Works | New in 0.2.2. The first setup no longer builds the engine |
 | Online play | TBD | H2H is very unlikely |
-| Linux | Experimental | Built from the source code, without the launcher. The first tester sees a purple picture, see [Linux](#linux) |
+| Linux | Experimental | Built from the source code, without the launcher. The first tester saw purple matches. A fix is in and waits for a test on Linux, see [Linux](#linux) |
 
 ## Tested PCs
 
@@ -327,7 +327,7 @@ The launcher runs these scripts from `tools\`. You can also run them in PowerShe
 
 ## Linux
 
-This is new, and nobody has played a game on it yet. If you try it, please open an issue or tell us on Discord how it went. There is no
+This is new, and only one person has tested it so far. If you try it, please open an issue or tell us on Discord how it went. There is no
 launcher for Linux, only a script for the terminal.
 
 You need a 64-bit PC, a graphics card with a Vulkan driver, about 20 GB of free space, your ISO, Python 3.11 or newer, and
