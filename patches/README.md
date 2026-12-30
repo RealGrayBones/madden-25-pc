@@ -262,6 +262,8 @@ nobody there has to build it again.
   `full`, and above 720p the field would be colored noise.
 - **Change:** the Vulkan driver uses the same rule for `auto`, and copies the scaled range and picks the pixels on the CPU with
   `DownscaleResolveRegion`. `resolution_scale_three_halves` draws at 2x2, because its shaders exist for Direct3D 12 only.
+- **Also:** images with 10 bits for each color (`k_2_10_10_10`) were kept with 8, unlike in Direct3D 12. That loses the low bits when the game reads
+  the same memory in another format. Found by reading the code after the first tester saw a purple picture. NOT known to be the cause of it.
 - **Not in Vulkan:** 9, 13, 15, 18 and 19.
-- **Tests:** it builds on Ubuntu 24.04 with Clang 20. NOT run with the game yet, and the pixels above 720p are not checked.
-- **Files:** `src/gpu/xenos/vulkan/command_processor.*`, `texture_cache.cpp`
+- **Tests:** it builds on Ubuntu 24.04 with Clang 20. A tester got it running with a purple picture, cause unknown. The pixels above 720p are not checked.
+- **Files:** `src/gpu/xenos/vulkan/command_processor.*`, `texture_cache.cpp`, `render_target_cache.cpp`

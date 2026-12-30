@@ -120,7 +120,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | RecompLauncher support | In Progress | The developer account is accepted. The project has not been submitted yet |
 | Ready-made engine download | Works | New in 0.2.2. The first setup no longer builds the engine |
 | Online play | TBD | H2H is very unlikely |
-| Linux | Experimental | Built from the source code, without the launcher. Nobody has played it yet, see [Linux](#linux) |
+| Linux | Experimental | Built from the source code, without the launcher. The first tester sees a purple picture, see [Linux](#linux) |
 
 ## Tested PCs
 
