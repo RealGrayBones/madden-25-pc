@@ -155,7 +155,9 @@ class View {
     Heading("Sound");
     Row("Game sound", state.sound, {"Off", "On"});
     Row("Sound in background", state.background_sound, {"Off", "On"});
+#ifdef _WIN32  // Only made for Windows so far.
     Row("Achievement sound", state.achievement_sound, {"Off", "On"});
+#endif
     if (state.discord >= 0) {
       Heading("Discord");
       Row("Show as status", state.discord, {"Off", "On"});

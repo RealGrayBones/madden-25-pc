@@ -40,3 +40,4 @@ CMakeUserPresets.json
 # Diagnostics from test runs, some hold pictures from the game
 /*.csv
 /speed-*.zip
+__pycache__/

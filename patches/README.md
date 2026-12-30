@@ -1,7 +1,7 @@
 # SDK patches
 
 All changes to ReXGlue v0.15.0 live in one file, `rexglue-v0.15.0.diff`. `tools\2-build-sdk.ps1`
-applies it. For each change, this page records the symptom, the evidence, the result and the files.
+applies it. `rexglue-v0.15.0-linux.diff` comes on top of it on Linux only, see 21. For each change, this page records the symptom, the evidence, the result and the files.
 
 ## 1. Keep the function after an adjustor thunk
 
@@ -253,3 +253,15 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Tests:** the unit tests of the frame log. In 6.2 minutes of the menu no frame took more than 100 ms, where 0.9 per minute were usual.
   The disk is a hard disk, and slow writes to it still happened in that time without a late frame. Not measured in a match yet.
 - **Files:** `src/base/perf/counter.cpp`, `src/gpu/xenos/command_processor.cpp`, `xenos_counters.h`
+
+## 21. Linux: copies to guest memory with Vulkan
+This one is in `rexglue-v0.15.0-linux.diff`, which `tools/linux.py` applies after the other file. The engine for Windows stays the same, so
+nobody there has to build it again.
+
+- **Why:** the Direct3D 12 parts of 3, 4 and 5 were missing in the Vulkan driver. `readback_resolve=auto` waited for the graphics card like
+  `full`, and above 720p the field would be colored noise.
+- **Change:** the Vulkan driver uses the same rule for `auto`, and copies the scaled range and picks the pixels on the CPU with
+  `DownscaleResolveRegion`. `resolution_scale_three_halves` draws at 2x2, because its shaders exist for Direct3D 12 only.
+- **Not in Vulkan:** 9, 13, 15, 18 and 19.
+- **Tests:** it builds on Ubuntu 24.04 with Clang 20. NOT run with the game yet, and the pixels above 720p are not checked.
+- **Files:** `src/gpu/xenos/vulkan/command_processor.*`, `texture_cache.cpp`

@@ -55,12 +55,29 @@ ImFont* g_font = nullptr;
 ImFont* g_bold = nullptr;
 
 // The engine's own font is made of pixels and only looks right when it is small.
-ImFont* LoadWindowsFont(ImFontAtlas& fonts, const char* file) {
+ImFont* LoadSystemFont(ImFontAtlas& fonts, bool bold) {
+#ifdef _WIN32
   const char* windows = std::getenv("SystemRoot");
-  const std::string path = std::string(windows ? windows : "C:\\Windows") + "/Fonts/" + file;
+  const std::string folder = std::string(windows ? windows : "C:\\Windows") + "/Fonts/";
+  const std::array paths = {folder + (bold ? "segoeuib.ttf" : "segoeui.ttf")};
+#else
+  // Where Debian and Ubuntu, Arch, and Fedora keep fonts that nearly every desktop has.
+  const std::string end = bold ? "-Bold.ttf" : "-Regular.ttf";
+  const std::string dejavu = bold ? "DejaVuSans-Bold.ttf" : "DejaVuSans.ttf";
+  const std::array paths = {"/usr/share/fonts/truetype/noto/NotoSans" + end,
+                            "/usr/share/fonts/noto/NotoSans" + end,
+                            "/usr/share/fonts/google-noto/NotoSans" + end,
+                            "/usr/share/fonts/truetype/dejavu/" + dejavu,
+                            "/usr/share/fonts/TTF/" + dejavu,
+                            "/usr/share/fonts/dejavu-sans-fonts/" + dejavu,
+                            "/usr/share/fonts/truetype/liberation/LiberationSans" + end,
+                            "/usr/share/fonts/liberation/LiberationSans" + end,
+                            "/usr/share/fonts/liberation-sans/LiberationSans" + end};
+#endif
   std::error_code error;
-  if (!std::filesystem::exists(path, error)) return nullptr;
-  return fonts.AddFontFromFileTTF(path.c_str(), 20.0f);
+  for (const std::string& path : paths)
+    if (std::filesystem::exists(path, error)) return fonts.AddFontFromFileTTF(path.c_str(), 20.0f);
+  return nullptr;
 }
 
 constexpr std::array kResolutions = {"720p", "1080p", "1440p", "4K"};
@@ -520,8 +537,8 @@ rex::Result<void> RegisterMenuSettings(rex::SettingsRegistry& settings) {
 }
 
 rex::Result<void> AddMenu(rex::ui::IUISystem& ui) {
-  g_font = LoadWindowsFont(ui.GetFonts(), "segoeui.ttf");
-  g_bold = LoadWindowsFont(ui.GetFonts(), "segoeuib.ttf");
+  g_font = LoadSystemFont(ui.GetFonts(), false);
+  g_bold = LoadSystemFont(ui.GetFonts(), true);
   UpdateFpsCounter(ui);
   return ui.AddOverlays(kOverlays);
 }
