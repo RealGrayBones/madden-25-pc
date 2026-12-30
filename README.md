@@ -175,7 +175,8 @@ folder, replace the files and run `Setup.cmd` again.
 
 ## Settings
 
-The launcher has the main settings. Press **F1** in the game for the same ones and more.
+The launcher has the main settings. Press **F1** in the game for the same ones and more. A note at the bottom right reminds
+you of the key for a few seconds after each start.
 
 | Preset | Resolution | Frame rate |
 |---|---|---|

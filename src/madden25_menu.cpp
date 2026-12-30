@@ -23,6 +23,7 @@
 #include <rex/settings_registry.h>
 
 #include "controls_core.h"
+#include "hint_view.h"
 #include "launcher_file.h"
 #include "madden25_discord.h"
 #include "madden25_keys.h"
@@ -53,6 +54,17 @@ MenuSettings& Own() {
 rex::SettingsRegistry* g_settings = nullptr;
 ImFont* g_font = nullptr;
 ImFont* g_bold = nullptr;
+ImFont* g_letters = nullptr;
+
+// The letters of launcher\Lettering.cs as a font. Saira is under the SIL Open Font License: launcher\Saira-OFL.txt.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wpragmas"
+#pragma clang diagnostic ignored "-Wunknown-warning-option"
+#pragma clang diagnostic ignored "-Wc23-extensions"
+constexpr unsigned char kLetters[] = {
+#embed "saira.ttf"
+};
+#pragma clang diagnostic pop
 
 // The engine's own font is made of pixels and only looks right when it is small.
 ImFont* LoadWindowsFont(ImFontAtlas& fonts, const char* file) {
@@ -145,6 +157,20 @@ void UpdateFpsCounter(rex::ui::IUISystem& ui) {
   ui.AddDialog(std::make_unique<FpsCounter>());
 }
 
+// Says once after the start which key opens the menu, and goes when the player opens it.
+class Hint final : public rex::ui::DialogBase {
+ public:
+  static inline bool done = false;
+  bool Draw(ImGuiIO&) override {
+    // The player can have given the menu another key, or none.
+    const std::string key = Get("ui.bind.menu");
+    return !done && !key.empty() && view_.Draw(key, g_letters, g_font);
+  }
+
+ private:
+  hint::View view_;
+};
+
 class Menu final : public rex::ui::DialogBase, private rex::ui::IUIEventListener {
  public:
   explicit Menu(rex::ui::IUISystem& ui) : ui_(ui), listening_(ui.AddEventListener(*this)) { view_.SetFonts(g_font, g_bold); }
@@ -152,6 +178,7 @@ class Menu final : public rex::ui::DialogBase, private rex::ui::IUIEventListener
   bool WantsExclusiveInput() const override { return true; }
 
   void OnShow() override {
+    Hint::done = true;
     view_.Reset();
     problem_.clear();
     waiting_ = waiting_button_ = -1;
@@ -522,8 +549,13 @@ rex::Result<void> RegisterMenuSettings(rex::SettingsRegistry& settings) {
 rex::Result<void> AddMenu(rex::ui::IUISystem& ui) {
   g_font = LoadWindowsFont(ui.GetFonts(), "segoeui.ttf");
   g_bold = LoadWindowsFont(ui.GetFonts(), "segoeuib.ttf");
+  ImFontConfig letters;
+  letters.FontDataOwnedByAtlas = false;
+  g_letters = ui.GetFonts().AddFontFromMemoryTTF(const_cast<unsigned char*>(kLetters), sizeof(kLetters), 20.0f, &letters);
   UpdateFpsCounter(ui);
-  return ui.AddOverlays(kOverlays);
+  if (auto result = ui.AddOverlays(kOverlays); !result) return result;
+  ui.AddDialog(std::make_unique<Hint>());
+  return rex::Ok();
 }
 
 }  // namespace madden25

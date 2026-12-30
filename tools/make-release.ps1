@@ -54,7 +54,7 @@ $old = 'src/letter_log.h', 'tools/launcher.ico', 'tools/launcher.ps1', 'tools/in
 foreach ($folder in 'launcher', 'patches', 'src', 'tools') {
   foreach ($file in Get-ChildItem -LiteralPath (Join-Path $Root $folder) -File) {
     if ("$folder/$($file.Name)" -in $old) { continue }
-    if ($file.Extension -in '.cs', '.cpp', '.h', '.ps1', '.py', '.cmd', '.md', '.diff', '.txt', '.ico', '.manifest', '.inc', '.wav', '.res', '.jpg', '.png') { $own["$folder/$($file.Name)"] = $file.FullName }
+    if ($file.Extension -in '.cs', '.cpp', '.h', '.ps1', '.py', '.cmd', '.md', '.diff', '.txt', '.ico', '.manifest', '.inc', '.wav', '.ttf', '.res', '.jpg', '.png') { $own["$folder/$($file.Name)"] = $file.FullName }
     else { Write-Host "Left out: $folder\$($file.Name)" -ForegroundColor Yellow }
   }
 }
