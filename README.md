@@ -98,6 +98,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 - Discord status with the teams, score and quarter
 - The game's own achievements, with popups and a list
 - The 17 Connected Franchise legends that came with pre-orders are open to everyone, such as Joe Montana and John Madden
+- London Stadium and Wembley Stadium, which the game keeps hidden, can be picked in Play Now
 
 ## Status
 
