@@ -253,3 +253,14 @@ Files: `include/rex/gpu/graphics_system.h`, `src/gpu/graphics_system.h`,
 - **Tests:** the unit tests of the frame log. In 6.2 minutes of the menu no frame took more than 100 ms, where 0.9 per minute were usual.
   The disk is a hard disk, and slow writes to it still happened in that time without a late frame. Not measured in a match yet.
 - **Files:** `src/base/perf/counter.cpp`, `src/gpu/xenos/command_processor.cpp`, `xenos_counters.h`
+
+## 21. Pictures larger than the game's own
+- **Symptom:** a texture pack could only have pictures of the original size, because they are written into the game's memory.
+- **Change:** the listener for textures can hand over a larger picture (`LargerTexture`). The texture cache keeps it in a resource of its
+  own beside the texture, and the shaders see that one. The game's memory stays as it is. When the memory gets another texture, the
+  larger picture goes, and the old resource and its descriptors are released after the graphics card is done with them.
+- **Limits:** Direct3D 12 only, and no stacks of pictures, such as the jersey digits.
+- **Tests:** 155 pictures of a stadium, each 4 times as wide and high, and 4 of a uniform. A few downs, back to the menu and a second
+  stadium gave no wrong picture, no crash and no new error. 119 to 120 FPS with and without them, at a cap of 120. The longest hitch while
+  the stadium loads went from 0.21 to 0.65 s.
+- **Files:** `include/rex/gpu/graphics_system.h`, `src/gpu/xenos/pipeline/texture/cache.*`, `src/gpu/xenos/d3d12/texture_cache.*`

@@ -55,6 +55,19 @@ if ($Play) {
   )
 }
 Update-Achievements
+# Whether a pack has a picture that is wider than the one in the game, whose width is in the name of the file.
+function Test-LargerPictures([string]$Folder) {
+  if (-not (Test-Path -LiteralPath $Folder)) { return $false }
+  foreach ($file in [IO.Directory]::EnumerateFiles($Folder, '*.dds', 'AllDirectories')) {
+    if ([IO.Path]::GetFileName($file) -notmatch '^[0-9a-f]{16}-(\d{1,5})x') { continue }
+    $width = [int]$Matches[1]
+    $head = New-Object byte[] 20
+    try { $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite') } catch { continue }
+    try { $got = $stream.Read($head, 0, 20) } finally { $stream.Dispose() }
+    if ($got -eq 20 -and [BitConverter]::ToInt32($head, 16) -gt $width) { return $true }
+  }
+  return $false
+}
 # The F1 menu saves its other choices here.
 New-Item -ItemType Directory -Force -Path $user | Out-Null
 $arguments = @(
@@ -70,6 +83,10 @@ if (Test-Path -LiteralPath (Join-Path $Metadata 'achievements.toml')) { $argumen
 if ($Launcher) { $arguments += "--madden25.launcher_file=`"$(Join-Path $Root 'launcher.json')`"" }
 # Texture packs of the player, each in a folder of its own.
 if (Test-Path -LiteralPath (Join-Path $Root 'mods\textures')) { $arguments += "--textures.folder=`"$(Join-Path $Root 'mods\textures')`"" }
+# Pictures that are larger than the game's own need more room than the engine gives to textures, or it loads them again and again.
+if ((Test-LargerPictures (Join-Path $Root 'mods\textures')) -and $Set -notmatch 'texture_cache_memory_limit_(soft|hard)=') {
+  $arguments += '--gpu.xenos.texture_cache_memory_limit_soft=3072', '--gpu.xenos.texture_cache_memory_limit_hard=6144'
+}
 if ($SaveTextures) { $arguments += "--textures.save=`"$(Join-Path $Root 'mods\saved-textures')`"" }
 if ($Trace) {
   # Records every kernel, system and file call. Slow, so frame times are not valid.

@@ -114,7 +114,7 @@ This project turns the game's Xbox 360 code into a Windows program with static r
 | VSync | Works | |
 | Keyboard | Works | |
 | PlayStation & Switch buttons | New | Not tested with a real PlayStation controller yet |
-| Mods | Work in progress | Texture packs, with pictures of the original size, and roster packs |
+| Mods | Work in progress | Texture packs and roster packs |
 | Achievements | Works | Achievements requiring online play have been removed for 100% to be possible as of 0.2.2 |
 | Discord Rich Presence | Works | |
 | Custom key and button mapping | New | In the F1 menu |

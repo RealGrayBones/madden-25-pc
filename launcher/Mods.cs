@@ -54,7 +54,9 @@ namespace Madden25
                 if (got < 128 || head[0] != 'D' || head[1] != 'D' || head[2] != 'S') return "it is not a DDS file";
             }
             int height = BitConverter.ToInt32(head, 12), width = BitConverter.ToInt32(head, 16);
-            if (width != int.Parse(size[0]) || height != int.Parse(size[1])) return "it is " + width + " x " + height + ", but must be " + size[0] + " x " + size[1];
+            int across = int.Parse(size[0]), down = int.Parse(size[1]), times = width / Math.Max(1, across);
+            if (times < 1 || times > 8 || width != across * times || height != down * times || times > 1 && Math.Max(width, height) > 16384)
+                return "it is " + width + " x " + height + ", but must be " + size[0] + " x " + size[1] + ", or 2 to 8 times that";
             string wanted = format == "dxt1" ? "BC1 (DXT1)" : format == "dxt3" ? "BC2 (DXT3)" : format == "dxt5" ? "BC3 (DXT5)" : format == "bc4" ? "BC4" : format == "bc5" ? "BC5" : "A8R8G8B8, without compression";
             string code = System.Text.Encoding.ASCII.GetString(head, 84, 4);
             bool right;

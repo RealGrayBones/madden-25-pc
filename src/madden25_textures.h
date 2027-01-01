@@ -13,6 +13,6 @@ rex::Result<void> RegisterTextureSettings(rex::SettingsRegistry& settings);
 void StartTextures();
 
 // For each texture before the graphics card gets it, on the graphics thread. It can change the game's memory.
-void SeeTexture(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory);
+void SeeTexture(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory, rex::gpu::LargerTexture* larger);
 
 }  // namespace madden25
