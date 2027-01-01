@@ -96,8 +96,9 @@ class KeyIcons final : public rex::gpu::ITextureLoadListener {
  public:
   explicit KeyIcons(rex::SettingsRegistry& settings) : settings_(settings) {}
 
-  void OnTextureLoad(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory) override {
-    SeeTexture(load, memory);
+  void OnTextureLoad(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory,
+                     rex::gpu::LargerTexture* larger) override {
+    SeeTexture(load, memory, larger);
     if (IsLetterSheet(load) || AddLogoTag(load, memory)) return;
     if (!load.tiled || load.layers != 1 || !(IsButtonSize(load) || IsManualPage(load, memory))) return;
     if (!ready_) ReadLabels();

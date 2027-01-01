@@ -4,7 +4,6 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -53,7 +52,16 @@ class Textures {
 
   bool IsActive() const { return !files_.empty() || !save_.empty(); }
 
-  void See(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory) {
+  void See(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory, rex::gpu::LargerTexture* larger) {
+    larger_ = larger;
+    larger_id_ = 0;
+    Look(load, memory);
+    // The memory can have another texture by now, which has no larger picture.
+    if (larger) larger->id = larger_id_;
+  }
+
+ private:
+  void Look(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory) {
     const textures::Format* format = textures::FindFormat(load.format);
     if (!format || !load.tiled || !load.layers || load.width < 32 || load.height < 32) return;
     const bool wanted = sizes_.contains({load.width, load.height, format});
@@ -71,7 +79,6 @@ class Textures {
     spent_ = 0;
   }
 
- private:
   struct File {
     std::filesystem::path path;
     // Of a version that cannot be used. The player can save a better one while the game runs.
@@ -81,6 +88,23 @@ class Textures {
   static bool IsBad(const File& file) {
     std::error_code error;
     return file.bad && *file.bad == std::filesystem::last_write_time(file.path, error);
+  }
+
+  static std::vector<uint8_t> ReadBytes(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return {};
+    std::vector<uint8_t> bytes(static_cast<size_t>(in.tellg()));
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    bytes.resize(static_cast<size_t>(in.gcount()));
+    return bytes;
+  }
+
+  // Another one when the player saves the file again. Never 0.
+  static uint64_t GetId(const Name& name, const File& file) {
+    std::error_code error;
+    const auto time = std::filesystem::last_write_time(file.path, error).time_since_epoch().count();
+    return textures::Mix(uint64_t{name.quick} << 32 | name.full, static_cast<uint64_t>(time)) | 1;
   }
 
   void Find(const std::filesystem::path& folder) {
@@ -137,8 +161,13 @@ class Textures {
 
   void Replace(const rex::gpu::TextureLoad& load, const Name& name, const std::vector<Level>& levels, File& file,
                rex::IPhysicalMemory& memory, std::span<const uint8_t> base, std::span<const uint8_t> smaller) {
-    std::ifstream in(file.path, std::ios::binary);
-    std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const uint64_t id = GetId(name, file);
+    if (larger_ && larger_->id == id) {
+      // It is shown already.
+      larger_id_ = id;
+      return;
+    }
+    std::vector<uint8_t> bytes = ReadBytes(file.path);
     const textures::Loaded loaded = textures::ReadFile(bytes, name);
     if (!loaded.problem.empty() || loaded.levels.size() < levels.size()) {
       std::error_code error;
@@ -147,6 +176,24 @@ class Textures {
                   loaded.problem.empty() ? "it has " + std::to_string(loaded.levels.size()) + " of the " +
                                                std::to_string(levels.size()) + " sizes (mipmaps)"
                                          : loaded.problem);
+      return;
+    }
+    if (loaded.width != name.width) {
+      if (!larger_) {
+        if (told_larger_++ < 20) REXLOG_WARN("Textures: {} is not used, this texture cannot be larger", name.Text());
+        return;
+      }
+      // The game's memory has no room for it, so the graphics driver keeps it.
+      larger_->width = loaded.width;
+      larger_->height = loaded.height;
+      larger_->levels = static_cast<uint32_t>(loaded.levels.size());
+      size_t size = 0;
+      for (const std::span<const uint8_t> level : loaded.levels) size += level.size();
+      // The levels are one behind the other in the file.
+      const size_t start = static_cast<size_t>(loaded.levels[0].data() - bytes.data());
+      larger_->pixels.assign(bytes.begin() + start, bytes.begin() + start + size);
+      larger_->id = larger_id_ = id;
+      if (replaced_++ < 200) REXLOG_INFO("Textures: replaced {} with {}x{}", name.Text(), loaded.width, loaded.height);
       return;
     }
     const textures::Format& format = *name.format;
@@ -251,6 +298,9 @@ class Textures {
   std::set<Name> known_;
   std::map<std::tuple<uint32_t, uint32_t, uint32_t>, Place> places_;
   std::ofstream list_;
+  rex::gpu::LargerTexture* larger_ = nullptr;  // Of the texture that is looked at, or null
+  uint64_t larger_id_ = 0;
+  int told_larger_ = 0;
   uint64_t saved_bytes_ = 0, replaced_ = 0, seen_ = 0;
   double spent_ = 0;
   bool full_ = false;
@@ -271,8 +321,8 @@ void StartTextures() {
   if (made->IsActive()) g_textures = std::move(made);
 }
 
-void SeeTexture(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory) {
-  if (g_textures) g_textures->See(load, memory);
+void SeeTexture(const rex::gpu::TextureLoad& load, rex::IPhysicalMemory& memory, rex::gpu::LargerTexture* larger) {
+  if (g_textures) g_textures->See(load, memory, larger);
 }
 
 }  // namespace madden25

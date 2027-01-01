@@ -270,13 +270,24 @@ inline std::vector<uint8_t> MakeHeader(uint32_t width, uint32_t height, const Fo
 struct Loaded {
   std::vector<std::span<const uint8_t>> levels;
   std::string problem;
+  uint32_t width = 0, height = 0;  // Of the file, which can have more pixels than the texture
 };
 
+constexpr uint32_t kMostTimes = 8, kMostPixels = 16384;  // The second is the limit of Direct3D
+
+// A picture can be as large as the texture, or a whole number of times wider and higher.
+inline bool IsSizeFor(const Name& name, uint32_t width, uint32_t height) {
+  const uint32_t times = width / name.width;
+  return times >= 1 && times <= kMostTimes && width == name.width * times && height == name.height * times &&
+         (times == 1 || (width <= kMostPixels && height <= kMostPixels));
+}
+
 inline Loaded ReadFile(std::span<const uint8_t> file, const Name& name) {
-  const auto fail = [](std::string why) { return Loaded{{}, std::move(why)}; };
+  const auto fail = [](std::string why) { return Loaded{{}, std::move(why), 0, 0}; };
   if (file.size() < kHeader || std::memcmp(file.data(), "DDS ", 4) != 0) return fail("it is not a .dds file");
-  if (detail::Get(file, 12) != name.height || detail::Get(file, 16) != name.width)
-    return fail("its size is " + std::to_string(detail::Get(file, 16)) + " x " + std::to_string(detail::Get(file, 12)));
+  const uint32_t whole_width = detail::Get(file, 16), whole_height = detail::Get(file, 12);
+  if (!IsSizeFor(name, whole_width, whole_height))
+    return fail("its size is " + std::to_string(whole_width) + " x " + std::to_string(whole_height));
   const Format& format = *name.format;
   size_t at = kHeader;
   const uint32_t code = detail::Get(file, 84);
@@ -294,9 +305,11 @@ inline Loaded ReadFile(std::span<const uint8_t> file, const Name& name) {
     return fail("its format is not " + std::string(format.name));
   }
   Loaded out;
+  out.width = whole_width;
+  out.height = whole_height;
   const uint32_t count = std::max(1u, detail::Get(file, 28));
-  for (uint32_t i = 0; i < count && i < 14; ++i) {
-    const uint32_t width = std::max(name.width >> i, 1u), height = std::max(name.height >> i, 1u);
+  for (uint32_t i = 0; i < count && i < 15; ++i) {
+    const uint32_t width = std::max(whole_width >> i, 1u), height = std::max(whole_height >> i, 1u);
     const size_t size = size_t{(width + format.block - 1) / format.block} * ((height + format.block - 1) / format.block) * format.unit;
     if (at + size > file.size()) break;
     out.levels.push_back(file.subspan(at, size));

@@ -1,8 +1,16 @@
 diff --git a/include/rex/gpu/graphics_system.h b/include/rex/gpu/graphics_system.h
-index 47adebb..5969487 100644
+index 47adebb..79e09c9 100644
 --- a/include/rex/gpu/graphics_system.h
 +++ b/include/rex/gpu/graphics_system.h
-@@ -18,8 +18,41 @@
+@@ -11,6 +11,7 @@
+ #pragma once
+ 
+ #include <string>
++#include <vector>
+ 
+ #include <rex/module.h>
+ #include <rex/platform.h>
+@@ -18,8 +19,61 @@
  #include <rex/settings_registry.h>
  #include <rex/types.h>
  
@@ -29,13 +37,33 @@ index 47adebb..5969487 100644
 +  bool packed_mips = false;
 +};
 +
++/**
++ * A picture to show in place of a texture, with more pixels than it. Its pixels are in the host's
++ * byte order, with the rows of each level next to each other and the levels from the largest to
++ * the smallest. Its format is that of the texture.
++ */
++struct LargerTexture {
++  u64 id = 0; /**< Tells pictures apart, 0 for none. */
++  u32 width = 0;
++  u32 height = 0;
++  u32 levels = 0;
++  std::vector<u8> pixels;
++};
++
 +/** Sees textures before they are used, and can change them in guest memory. */
 +class ITextureLoadListener {
 + public:
 +  virtual ~ITextureLoadListener() = default;
 +
-+  /** Called on the GPU thread before a changed texture is read. */
-+  virtual void OnTextureLoad(const TextureLoad& load, IPhysicalMemory& memory) = 0;
++  /**
++   * Called on the GPU thread before a changed texture is read.
++   *
++   * @param larger What the texture shows now, or null if the driver cannot show a larger picture.
++   *   The listener sets it to what the texture has to show from now on. It fills in the rest only
++   *   when it changes the id.
++   */
++  virtual void OnTextureLoad(const TextureLoad& load, IPhysicalMemory& memory,
++                             LargerTexture* larger) = 0;
 +
 +  /** Called on the GPU thread at the start of each frame. */
 +  virtual void OnTextureFrame(IPhysicalMemory& memory) = 0;
@@ -44,7 +72,7 @@ index 47adebb..5969487 100644
  struct FrameStats {
    f64 frame_time_ms = 0.0; /**< Average time between title frames over the last second. */
    f64 fps = 0.0;
-@@ -37,6 +70,9 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
+@@ -37,6 +91,9 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
        "elsewhere",
        kInitOnly);
    REX_SETTING(bool, vsync, true, "Wait for vertical blank when presenting");
@@ -54,7 +82,7 @@ index 47adebb..5969487 100644
    REX_SETTING(f64, frame_limit, 0.0, "Most presents per second, 0 for no limit",
                Range{0.0, 1000.0});
    REX_SETTING(f64, vblank_rate, 0.0,
-@@ -45,6 +81,10 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
+@@ -45,6 +102,10 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
                Range{0.0, 1000.0});
    REX_SETTING(i32, resolution_scale_x, 1, "Draw resolution scale X", Range{1, 8}, kRequiresRestart);
    REX_SETTING(i32, resolution_scale_y, 1, "Draw resolution scale Y", Range{1, 8}, kRequiresRestart);
@@ -65,16 +93,16 @@ index 47adebb..5969487 100644
    REX_SETTING(i32, anisotropic_override, 3,
                "Anisotropic filtering, -1 for the title's choice, 0 for off, 1 to 5 for 1x to 16x",
                Range{-1, 5});
-@@ -55,7 +95,7 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
+@@ -55,7 +116,7 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
   * Vd calls and GPU register accesses to a Xenos driver. With no driver a project that presents
   * itself calls ReportFrame and UISystem::DrawOverlays from its own present.
   */
 -REX_DECLARE_INTERFACE(IGraphicsSystem, 4)
-+REX_DECLARE_INTERFACE(IGraphicsSystem, 5)
++REX_DECLARE_INTERFACE(IGraphicsSystem, 6)
    virtual GraphicsSettings& GetSettings() = 0;
  
    virtual bool HasDriver() const = 0;
-@@ -70,6 +110,15 @@ REX_DECLARE_INTERFACE(IGraphicsSystem, 4)
+@@ -70,6 +131,15 @@ REX_DECLARE_INTERFACE(IGraphicsSystem, 4)
  
    /** Returns the frame counters. Any thread. The result is a snapshot. */
    virtual FrameStats GetFrameStats() const = 0;
@@ -1492,7 +1520,7 @@ index b733009..2e50d5c 100644
                            draw_resolution_scale_y),
          command_processor_(command_processor),
 diff --git a/src/gpu/xenos/d3d12/texture_cache.cpp b/src/gpu/xenos/d3d12/texture_cache.cpp
-index 002ab7b..88eb1d7 100644
+index 002ab7b..278da08 100644
 --- a/src/gpu/xenos/d3d12/texture_cache.cpp
 +++ b/src/gpu/xenos/d3d12/texture_cache.cpp
 @@ -76,6 +76,7 @@ namespace shaders {
@@ -1515,7 +1543,15 @@ index 002ab7b..88eb1d7 100644
                                       D3D12CommandProcessor& command_processor,
                                       bool bindless_resources_used)
      : TextureCache(register_file, settings, shared_memory, draw_resolution_scale_x,
-@@ -375,8 +377,7 @@ bool D3D12TextureCache::Initialize() {
+@@ -355,6 +357,7 @@ D3D12TextureCache::D3D12TextureCache(Key, const xenos::RegisterFile& register_fi
+ D3D12TextureCache::~D3D12TextureCache() {
+   // Textures must be destroyed while the descriptor cache exists, as ~D3D12Texture uses it.
+   DestroyAllTextures(true);
++  ReleaseRetired(UINT64_MAX);
+ 
+   // Buffers are released before the heaps to detach them.
+   for (std::unique_ptr<ScaledResolveVirtualBuffer>& scaled_resolve_buffer_ptr :
+@@ -375,8 +378,7 @@ bool D3D12TextureCache::Initialize() {
                  sizeof(scaled_resolve_1gb_buffer_indices_));
      REX_ASSERT(scaled_resolve_heaps_.empty());
      u64 scaled_resolve_address_space_size =
@@ -1525,7 +1561,7 @@ index 002ab7b..88eb1d7 100644
      scaled_resolve_heaps_.resize(
          static_cast<size_t>(scaled_resolve_address_space_size >> kScaledResolveHeapSizeLog2));
    }
-@@ -481,7 +482,48 @@ bool D3D12TextureCache::Initialize() {
+@@ -481,7 +483,48 @@ bool D3D12TextureCache::Initialize() {
    load_shader_code[kLoadShaderIndexDepthFloat] = D3D12_SHADER_BYTECODE{
        shaders::kTextureLoadDepthFloatCS, sizeof(shaders::kTextureLoadDepthFloatCS)};
    D3D12_SHADER_BYTECODE load_shader_code_scaled[kLoadShaderCount] = {};
@@ -1575,7 +1611,81 @@ index 002ab7b..88eb1d7 100644
      load_shader_code_scaled[kLoadShaderIndex8bpb] = D3D12_SHADER_BYTECODE{
          shaders::kTextureLoad8BPBScaledCS, sizeof(shaders::kTextureLoad8BPBScaledCS)};
      load_shader_code_scaled[kLoadShaderIndex16bpb] = D3D12_SHADER_BYTECODE{
-@@ -1056,7 +1098,7 @@ bool D3D12TextureCache::CommitScaledResolveMemory(u32 start_unscaled, u32 length
+@@ -606,6 +649,7 @@ bool D3D12TextureCache::Initialize() {
+ 
+ void D3D12TextureCache::ClearCache() {
+   TextureCache::ClearCache();
++  ReleaseRetired(UINT64_MAX);
+ 
+   srv_descriptor_cache_free_.clear();
+   srv_descriptor_cache_free_count_ = 0;
+@@ -613,6 +657,23 @@ void D3D12TextureCache::ClearCache() {
+   srv_descriptor_cache_.clear();
+ }
+ 
++void D3D12TextureCache::CompletedSubmissionUpdated(u64 completed_submission_index) {
++  TextureCache::CompletedSubmissionUpdated(completed_submission_index);
++  ReleaseRetired(completed_submission_index);
++}
++
++void D3D12TextureCache::ReleaseRetired(u64 completed_submission_index) {
++  std::erase_if(retired_, [&](const Retired& retired) {
++    if (retired.submission > completed_submission_index) {
++      return false;
++    }
++    for (u32 descriptor_index : retired.descriptors) {
++      ReleaseTextureDescriptor(descriptor_index);
++    }
++    return true;
++  });
++}
++
+ void D3D12TextureCache::BeginSubmission(u64 new_submission_index) {
+   TextureCache::BeginSubmission(new_submission_index);
+ 
+@@ -660,6 +721,12 @@ void D3D12TextureCache::RequestTextures(u32 used_texture_mask) {
+ 
+   TextureCache::RequestTextures(used_texture_mask);
+ 
++  if (larger_changed_) {
++    // The bindings stay the same when only the content of a texture changes.
++    larger_changed_ = false;
++    UpdateHostTextureBindings(UINT32_MAX);
++  }
++
+   // Loading 3D as 2D textures may bind compute pipelines, so they are created here.
+   if (command_processor_.GetXenosSettings().texture_3d_to_2d.Get()) {
+     u32 textures_3d = used_texture_mask;
+@@ -728,7 +795,11 @@ bool D3D12TextureCache::IsActiveTextureSRVKeysUpToDate(
+       continue;
+     }
+     if (key.key != binding->key || key.host_swizzle != binding->host_swizzle ||
+-        key.swizzled_signs != binding->swizzled_signs) {
++        key.swizzled_signs != binding->swizzled_signs ||
++        key.larger_version !=
++            (binding->texture
++                 ? static_cast<const D3D12Texture*>(binding->texture)->GetLargerVersion()
++                 : 0)) {
+       return false;
+     }
+   }
+@@ -745,11 +816,15 @@ void D3D12TextureCache::WriteActiveTextureSRVKeys(
+       key.key.Invalidate();
+       key.host_swizzle = xenos::REXGPU_SWIZZLE_0000;
+       key.swizzled_signs = kSwizzledSignsUnsigned;
++      key.larger_version = 0;
+       continue;
+     }
+     key.key = binding->key;
+     key.host_swizzle = binding->host_swizzle;
+     key.swizzled_signs = binding->swizzled_signs;
++    key.larger_version =
++        binding->texture ? static_cast<const D3D12Texture*>(binding->texture)->GetLargerVersion()
++                         : 0;
+   }
+ }
+ 
+@@ -1056,7 +1131,7 @@ bool D3D12TextureCache::CommitScaledResolveMemory(u32 start_unscaled, u32 length
      return false;
    }
  
@@ -1584,7 +1694,7 @@ index 002ab7b..88eb1d7 100644
    u64 first_scaled = static_cast<u64>(start_unscaled) * draw_resolution_scale_area;
    u64 length_scaled_alignment_bits = (UINT64_C(1) << length_scaled_alignment_log2) - 1;
    u64 last_scaled =
-@@ -1157,7 +1199,7 @@ bool D3D12TextureCache::UpdateScaledResolveRange(u32 start_unscaled, u32 length_
+@@ -1157,7 +1232,7 @@ bool D3D12TextureCache::UpdateScaledResolveRange(u32 start_unscaled, u32 length_
      return false;
    }
  
@@ -1593,7 +1703,140 @@ index 002ab7b..88eb1d7 100644
    u64 start_scaled = static_cast<u64>(start_unscaled) * draw_resolution_scale_area;
    u64 length_scaled_alignment_bits = (UINT64_C(1) << length_scaled_alignment_log2) - 1;
    u64 length_scaled = (static_cast<u64>(length_unscaled) * draw_resolution_scale_area +
-@@ -1445,8 +1487,8 @@ std::unique_ptr<TextureCache::Texture> D3D12TextureCache::CreateTexture(TextureK
+@@ -1332,7 +1407,115 @@ D3D12TextureCache::D3D12Texture::D3D12Texture(D3D12TextureCache& texture_cache,
+       resource_state_(resource_state) {
+   ID3D12Device* device = texture_cache.command_processor_.GetD3D12Provider().GetDevice();
+   D3D12_RESOURCE_DESC resource_desc = resource_->GetDesc();
+-  SetHostMemoryUsage(device->GetResourceAllocationInfo(0, 1, &resource_desc).SizeInBytes);
++  own_memory_usage_ = device->GetResourceAllocationInfo(0, 1, &resource_desc).SizeInBytes;
++  SetHostMemoryUsage(own_memory_usage_);
++}
++
++void D3D12TextureCache::D3D12Texture::UpdateLarger() {
++  LargerTexture& wanted = GetWantedLarger();
++  if (wanted.id == larger_id_) {
++    return;
++  }
++  auto& cache = static_cast<D3D12TextureCache&>(GetTextureCache());
++  D3D12CommandProcessor& command_processor = cache.command_processor_;
++  // The descriptors go too, because they are of what was shown until now.
++  Retired old{command_processor.GetCurrentSubmission(), std::move(larger_resource_), {}};
++  for (const auto& descriptor_pair : srv_descriptors_) {
++    old.descriptors.push_back(descriptor_pair.second);
++  }
++  srv_descriptors_.clear();
++  cache.retired_.push_back(std::move(old));
++  cache.larger_changed_ = true;
++  larger_resource_.Reset();
++  larger_version_ = 0;
++  larger_id_ = wanted.id;
++  SetHostMemoryUsage(own_memory_usage_);
++  if (!wanted.id) {
++    return;
++  }
++
++  // Taken out, so that the pixels do not stay in memory.
++  const std::vector<u8> pixels = std::move(wanted.pixels);
++  wanted.pixels = {};
++  constexpr u32 kMaxLevels = 15;
++  if (pixels.empty() || !wanted.levels || wanted.levels > kMaxLevels) {
++    return;
++  }
++  const gpu::d3d12::D3D12Provider& provider = command_processor.GetD3D12Provider();
++  ID3D12Device* device = provider.GetDevice();
++  D3D12_RESOURCE_DESC desc = resource_->GetDesc();
++  desc.Width = wanted.width;
++  desc.Height = wanted.height;
++  desc.MipLevels = static_cast<UINT16>(wanted.levels);
++  D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprints[kMaxLevels];
++  UINT row_counts[kMaxLevels];
++  UINT64 row_sizes[kMaxLevels];
++  UINT64 upload_size = 0;
++  device->GetCopyableFootprints(&desc, 0, wanted.levels, 0, footprints, row_counts, row_sizes,
++                                &upload_size);
++  u64 pixels_size = 0;
++  for (u32 level = 0; level < wanted.levels; ++level) {
++    pixels_size += row_sizes[level] * row_counts[level];
++  }
++  if (upload_size == UINT64_MAX || pixels_size != pixels.size()) {
++    REXGPU_ERROR("D3D12TextureCache: A larger picture of {}x{} has {} bytes, not {}", wanted.width,
++                 wanted.height, pixels.size(), pixels_size);
++    return;
++  }
++
++  D3D12_RESOURCE_DESC upload_desc = {};
++  upload_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
++  upload_desc.Width = upload_size;
++  upload_desc.Height = 1;
++  upload_desc.DepthOrArraySize = 1;
++  upload_desc.MipLevels = 1;
++  upload_desc.SampleDesc.Count = 1;
++  upload_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
++  Microsoft::WRL::ComPtr<ID3D12Resource> upload, larger;
++  void* mapped = nullptr;
++  constexpr D3D12_RANGE kReadNothing = {0, 0};
++  if (FAILED(device->CreateCommittedResource(
++          &gpu::d3d12::objects::kHeapPropertiesUpload, provider.GetHeapFlagCreateNotZeroed(),
++          &upload_desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload))) ||
++      FAILED(device->CreateCommittedResource(
++          &gpu::d3d12::objects::kHeapPropertiesDefault, provider.GetHeapFlagCreateNotZeroed(),
++          &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&larger))) ||
++      FAILED(upload->Map(0, &kReadNothing, &mapped))) {
++    REXGPU_ERROR("D3D12TextureCache: No memory for a larger picture of {}x{}", wanted.width,
++                 wanted.height);
++    return;
++  }
++  const u8* from = pixels.data();
++  for (u32 level = 0; level < wanted.levels; ++level) {
++    u8* to = static_cast<u8*>(mapped) + footprints[level].Offset;
++    for (UINT row = 0; row < row_counts[level]; ++row) {
++      std::memcpy(to, from, static_cast<size_t>(row_sizes[level]));
++      from += row_sizes[level];
++      to += footprints[level].Footprint.RowPitch;
++    }
++  }
++  upload->Unmap(0, nullptr);
++
++  DeferredCommandList& command_list = command_processor.GetDeferredCommandList();
++  for (u32 level = 0; level < wanted.levels; ++level) {
++    D3D12_TEXTURE_COPY_LOCATION source = {}, dest = {};
++    source.pResource = upload.Get();
++    source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
++    source.PlacedFootprint = footprints[level];
++    dest.pResource = larger.Get();
++    dest.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
++    dest.SubresourceIndex = level;
++    command_list.D3DCopyTextureRegion(&dest, 0, 0, 0, &source, nullptr);
++  }
++  // It is only read from now on.
++  command_processor.PushTransitionBarrier(larger.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
++                                          D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE |
++                                              D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
++  cache.retired_.push_back({command_processor.GetCurrentSubmission(), std::move(upload), {}});
++  larger_resource_ = std::move(larger);
++  larger_version_ = ++cache.larger_last_version_;
++  SetHostMemoryUsage(own_memory_usage_ +
++                     device->GetResourceAllocationInfo(0, 1, &desc).SizeInBytes);
+ }
+ 
+ D3D12TextureCache::D3D12Texture::~D3D12Texture() {
+@@ -1428,6 +1611,15 @@ u32 D3D12TextureCache::GetMaxHostTextureDepthOrArraySize(xenos::DataDimension di
+   }
+ }
+ 
++bool D3D12TextureCache::IsLargerTextureSupported(TextureKey key) const {
++  // Only where the host has the bytes of the texture as they are.
++  return key.dimension == xenos::DataDimension::k2DOrStacked && key.GetDepthOrArraySize() == 1 &&
++         !key.scaled_resolve && !key.signed_separate && !IsSignedVersionSeparateForFormat(key) &&
++         (key.format == xenos::TextureFormat::k_8_8_8_8 ||
++          (kHostFormats[static_cast<u32>(key.format)].is_block_compressed &&
++           !IsDecompressionNeeded(key.format, key.GetWidth(), key.GetHeight())));
++}
++
+ std::unique_ptr<TextureCache::Texture> D3D12TextureCache::CreateTexture(TextureKey key) {
+   REX_PROFILE_SCOPE("gpu");
+   D3D12_RESOURCE_DESC desc;
+@@ -1445,8 +1637,8 @@ std::unique_ptr<TextureCache::Texture> D3D12TextureCache::CreateTexture(TextureK
    desc.Width = key.GetWidth();
    desc.Height = key.GetHeight();
    if (key.scaled_resolve) {
@@ -1604,7 +1847,7 @@ index 002ab7b..88eb1d7 100644
    }
    desc.DepthOrArraySize = key.GetDepthOrArraySize();
    desc.MipLevels = key.mip_max_level + 1;
-@@ -1509,8 +1551,8 @@ bool D3D12TextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+@@ -1509,8 +1701,8 @@ bool D3D12TextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
    u32 level_packed = guest_layout.packed_level;
    u32 level_stored_first = std::min(level_first, level_packed);
    u32 level_stored_last = std::min(level_last, level_packed);
@@ -1615,7 +1858,7 @@ index 002ab7b..88eb1d7 100644
  
    // With the packed tail at level 0, iteration 0 is the base tail and 1 is the mips tail.
    u32 loop_level_first, loop_level_last;
-@@ -1629,10 +1671,11 @@ bool D3D12TextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+@@ -1629,10 +1821,11 @@ bool D3D12TextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
    // 3 bits for each.
    REX_ASSERT(texture_resolution_scale_x <= 7);
    REX_ASSERT(texture_resolution_scale_y <= 7);
@@ -1631,8 +1874,28 @@ index 002ab7b..88eb1d7 100644
  
    // Base and mips can need different scaled resolve ranges, and descriptors need the buffer start.
    bool scaled_mips_source_set_up = false;
+@@ -1793,6 +1986,8 @@ bool D3D12TextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+ 
+   command_processor_.ReleaseScratchGPUBuffer(copy_buffer, copy_buffer_state);
+ 
++  d3d12_texture.UpdateLarger();
++
+   return true;
+ }
+ 
+@@ -1933,6 +2128,10 @@ u32 D3D12TextureCache::FindOrCreateTextureDescriptor(D3D12Texture& texture,
+ 
+   u32 mip_levels = texture_key.mip_max_level + 1;
+   ID3D12Resource* resource_for_view = texture.GetResource();
++  if (ID3D12Resource* larger = texture.GetLargerResource()) {
++    resource_for_view = larger;
++    mip_levels = larger->GetDesc().MipLevels;
++  }
+   switch (dimension) {
+     case xenos::DataDimension::k3D:
+       desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
 diff --git a/src/gpu/xenos/d3d12/texture_cache.h b/src/gpu/xenos/d3d12/texture_cache.h
-index cb35482..793733b 100644
+index cb35482..59810a4 100644
 --- a/src/gpu/xenos/d3d12/texture_cache.h
 +++ b/src/gpu/xenos/d3d12/texture_cache.h
 @@ -42,7 +42,7 @@ class D3D12TextureCache final : public TextureCache {
@@ -1644,7 +1907,15 @@ index cb35482..793733b 100644
                               D3D12CommandProcessor& command_processor,
                               bool bindless_resources_used);
  
-@@ -74,10 +74,13 @@ class D3D12TextureCache final : public TextureCache {
+@@ -50,6 +50,7 @@ class D3D12TextureCache final : public TextureCache {
+     TextureKey key;
+     u32 host_swizzle;
+     u8 swizzled_signs;
++    u32 larger_version; /**< See D3D12Texture::GetLargerVersion. */
+   };
+ 
+   union SamplerParameters {
+@@ -74,10 +75,13 @@ class D3D12TextureCache final : public TextureCache {
      bool operator!=(const SamplerParameters& parameters) const { return value != parameters.value; }
    };
  
@@ -1662,7 +1933,64 @@ index cb35482..793733b 100644
      auto texture_cache = std::make_unique<D3D12TextureCache>(
          Key{}, register_file, settings, shared_memory, draw_resolution_scale_x,
          draw_resolution_scale_y, command_processor, bindless_resources_used);
-@@ -421,8 +424,8 @@ class D3D12TextureCache final : public TextureCache {
+@@ -91,6 +95,7 @@ class D3D12TextureCache final : public TextureCache {
+ 
+   void ClearCache() override;
+ 
++  void CompletedSubmissionUpdated(u64 completed_submission_index) override;
+   void BeginSubmission(u64 new_submission_index) override;
+   void BeginFrame() override;
+   void EndFrame();
+@@ -217,6 +222,7 @@ class D3D12TextureCache final : public TextureCache {
+  protected:
+   bool IsSignedVersionSeparateForFormat(TextureKey key) const override;
+   bool IsScaledResolveSupportedForFormat(TextureKey key) const override;
++  bool IsLargerTextureSupported(TextureKey key) const override;
+   u32 GetHostFormatSwizzle(TextureKey key) const override;
+ 
+   u32 GetMaxHostTextureWidthHeight(xenos::DataDimension dimension) const override;
+@@ -290,6 +296,13 @@ class D3D12TextureCache final : public TextureCache {
+       return old_state;
+     }
+ 
++    /** The picture shown in place of the texture, or null. */
++    ID3D12Resource* GetLargerResource() const { return larger_resource_.Get(); }
++    /** A number of its own for each larger picture, 0 when the texture itself is shown. */
++    u32 GetLargerVersion() const { return larger_version_; }
++    /** Brings the larger picture up to date with GetWantedLarger. */
++    void UpdateLarger();
++
+     u32 GetSRVDescriptorIndex(SRVDescriptorKey descriptor_key) const {
+       auto it = srv_descriptors_.find(descriptor_key);
+       return it != srv_descriptors_.cend() ? it->second : UINT32_MAX;
+@@ -303,6 +316,11 @@ class D3D12TextureCache final : public TextureCache {
+     Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+     D3D12_RESOURCE_STATES resource_state_;
+     std::unique_ptr<D3D12Texture> texture_3d_as_2d_;
++    u64 own_memory_usage_ = 0;
++
++    Microsoft::WRL::ComPtr<ID3D12Resource> larger_resource_;
++    u64 larger_id_ = 0;
++    u32 larger_version_ = 0;
+ 
+     /** Bindful uses the non shader visible cache, bindless the global shader visible heap. */
+     std::unordered_map<SRVDescriptorKey, u32, SRVDescriptorKey::Hasher> srv_descriptors_;
+@@ -364,6 +382,14 @@ class D3D12TextureCache final : public TextureCache {
+     bool uav_barrier_pending_ = false;
+   };
+ 
++  /** What the GPU may still use, until a submission completes. */
++  struct Retired {
++    u64 submission;
++    Microsoft::WRL::ComPtr<ID3D12Resource> resource;
++    std::vector<u32> descriptors;
++  };
++  void ReleaseRetired(u64 completed_submission_index);
++
+   bool Initialize();
+ 
+   /** Direct3D on PC only creates block compressed textures with 4x4 aligned dimensions. */
+@@ -421,8 +447,8 @@ class D3D12TextureCache final : public TextureCache {
     */
    size_t GetScaledResolveBufferCount() const {
      REX_ASSERT(IsDrawResolutionScaled());
@@ -1673,6 +2001,18 @@ index cb35482..793733b 100644
      return static_cast<size_t>((address_space_size - 1) >> 30);
    }
    /**
+@@ -475,6 +501,11 @@ class D3D12TextureCache final : public TextureCache {
+ 
+   std::array<D3D12TextureBinding, xenos::kTextureFetchConstantCount> d3d12_texture_bindings_;
+ 
++  std::vector<Retired> retired_;
++  u32 larger_last_version_ = 0;
++  /** The bindings have descriptors of pictures that are not shown any more. */
++  bool larger_changed_ = false;
++
+   enum : u8 {
+     kUnsupportedResourceBit = 1,
+     kUnsupportedUnormBit = kUnsupportedResourceBit << 1,
 diff --git a/src/gpu/xenos/draw_scale.h b/src/gpu/xenos/draw_scale.h
 new file mode 100644
 index 0000000..c3924ce
@@ -2595,7 +2935,7 @@ index 331a9a8..582ac24 100644
          } else {
            srv_unsigned = dxbc::Src::T(texture_binding_unsigned.bindful_srv_index,
 diff --git a/src/gpu/xenos/pipeline/texture/cache.cpp b/src/gpu/xenos/pipeline/texture/cache.cpp
-index 8f92148..03c7b73 100644
+index 8f92148..64dcab0 100644
 --- a/src/gpu/xenos/pipeline/texture/cache.cpp
 +++ b/src/gpu/xenos/pipeline/texture/cache.cpp
 @@ -11,11 +11,13 @@
@@ -2661,7 +3001,7 @@ index 8f92148..03c7b73 100644
  }
  
  void TextureCache::MarkRangeAsResolved(u32 start_unscaled, u32 length_unscaled) {
-@@ -210,6 +234,32 @@ bool TextureCache::PrepareTextureLoad(Texture& texture, PendingTextureLoad& pend
+@@ -210,6 +234,33 @@ bool TextureCache::PrepareTextureLoad(Texture& texture, PendingTextureLoad& pend
    pending_range_count_out = 0;
  
    TextureKey texture_key = texture.GetKey();
@@ -2684,7 +3024,8 @@ index 8f92148..03c7b73 100644
 +           .mip_size = texture.GetGuestMipsSize(),
 +           .mip_max_level = texture_key.mip_max_level,
 +           .packed_mips = texture_key.packed_mips != 0},
-+          GetSharedMemory().GetMemory());
++          GetSharedMemory().GetMemory(),
++          IsLargerTextureSupported(texture_key) ? &texture.GetWantedLarger() : nullptr);
 +    }
 +  }
 +  if (texture_key.scaled_resolve) {
@@ -2694,7 +3035,7 @@ index 8f92148..03c7b73 100644
    if (base_outdated) {
      PendingSharedMemoryRange pending_range;
      pending_range.start = texture_key.base_page << 12;
-@@ -259,6 +309,9 @@ bool TextureCache::CommitPreparedTextureLoad(const PendingTextureLoad& pending_l
+@@ -259,6 +310,9 @@ bool TextureCache::CommitPreparedTextureLoad(const PendingTextureLoad& pending_l
  
    // Scaled resolves are watched too, to detect CPU reuse of the memory.
    texture.UpdateAndWatch(GetSharedMemory().AcquireLock());
@@ -2704,7 +3045,7 @@ index 8f92148..03c7b73 100644
    texture.LogAction("Loaded");
  
    return true;
-@@ -488,6 +541,7 @@ TextureCache::Texture::Texture(TextureCache& texture_cache, const TextureKey& ke
+@@ -488,6 +542,7 @@ TextureCache::Texture::Texture(TextureCache& texture_cache, const TextureKey& ke
  }
  
  TextureCache::Texture::~Texture() {
@@ -2712,7 +3053,7 @@ index 8f92148..03c7b73 100644
    {
      // The handles are read and unlinked under the watch lock.
      SharedMemory& shared_memory = GetTextureCache().GetSharedMemory();
-@@ -520,7 +574,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
+@@ -520,7 +575,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
    SharedMemory& shared_memory = GetTextureCache().GetSharedMemory();
    if (base_outdated_) {
      REX_ASSERT(GetGuestBaseSize() != 0);
@@ -2722,7 +3063,7 @@ index 8f92148..03c7b73 100644
        base_outdated_ = false;
        base_watch_handle_ =
            shared_memory.WatchMemoryRange(watch_lock, GetKey().base_page << 12, GetGuestBaseSize(),
-@@ -532,7 +587,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
+@@ -532,7 +588,8 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
    }
    if (mips_outdated_) {
      REX_ASSERT(GetGuestMipsSize() != 0);
@@ -2732,7 +3073,7 @@ index 8f92148..03c7b73 100644
        mips_outdated_ = false;
        mips_watch_handle_ =
            shared_memory.WatchMemoryRange(watch_lock, GetKey().mip_page << 12, GetGuestMipsSize(),
-@@ -544,6 +600,45 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
+@@ -544,6 +601,45 @@ void TextureCache::Texture::UpdateAndWatch(const ScopeGuard& watch_lock) {
    }
  }
  
@@ -2778,7 +3119,7 @@ index 8f92148..03c7b73 100644
  void TextureCache::Texture::MarkAsUsed() {
    if (!in_usage_list_) {
      return;
-@@ -630,7 +725,12 @@ u32 TextureCache::GetIntegerScaleBits(xenos::TextureFormat guest_format, u32 num
+@@ -630,7 +726,12 @@ u32 TextureCache::GetIntegerScaleBits(xenos::TextureFormat guest_format, u32 num
  
  TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
    REX_PROFILE_SCOPE("gpu");
@@ -2792,7 +3133,7 @@ index 8f92148..03c7b73 100644
      xenos::GuestTextureLayout scaled_resolve_guest_layout = key.GetGuestLayout();
      if ((scaled_resolve_guest_layout.base.level_data_extent_bytes &&
           IsRangeScaledResolved(key.base_page << 12,
-@@ -647,8 +747,8 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
+@@ -647,8 +748,8 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
      host_width_out = key.GetWidth();
      host_height_out = key.GetHeight();
      if (key.scaled_resolve) {
@@ -2803,7 +3144,7 @@ index 8f92148..03c7b73 100644
      }
      host_depth_or_array_size_out = key.GetDepthOrArraySize();
    };
-@@ -897,7 +997,23 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
+@@ -897,7 +998,23 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
    if (!IsDrawResolutionScaled()) {
      return false;
    }
@@ -2827,7 +3168,7 @@ index 8f92148..03c7b73 100644
    start_unscaled = std::min(start_unscaled, SharedMemory::kBufferSize);
    length_unscaled = std::min(length_unscaled, SharedMemory::kBufferSize - start_unscaled);
    if (!length_unscaled) {
-@@ -910,7 +1026,6 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
+@@ -910,7 +1027,6 @@ bool TextureCache::IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled
    u32 block_last = page_last >> 5;
    u32 l2_block_first = block_first >> 6;
    u32 l2_block_last = block_last >> 6;
@@ -2836,10 +3177,14 @@ index 8f92148..03c7b73 100644
      u64 l2_block = scaled_resolve_pages_l2_[i];
      if (i == l2_block_first) {
 diff --git a/src/gpu/xenos/pipeline/texture/cache.h b/src/gpu/xenos/pipeline/texture/cache.h
-index 0e68e2d..015ce7d 100644
+index 0e68e2d..f4fd1cd 100644
 --- a/src/gpu/xenos/pipeline/texture/cache.h
 +++ b/src/gpu/xenos/pipeline/texture/cache.h
-@@ -24,6 +24,7 @@
+@@ -21,9 +21,11 @@
+ #include <vector>
+ 
+ #include <rex/assert.h>
++#include <rex/gpu/graphics_system.h>
  #include <rex/utility.h>
  #include <rex/xenos/texture.h>
  #include <rex/xenos/register.h>
@@ -2847,7 +3192,7 @@ index 0e68e2d..015ce7d 100644
  #include "gpu/xenos/shared_memory.h"
  #include "gpu/xenos/xenos_settings.h"
  #include <rex/xenos/fetch.h>
-@@ -65,10 +66,16 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -65,10 +67,16 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
    static bool GetConfigDrawResolutionScale(u32 requested_x, u32 requested_y, u32& x_out,
                                             u32& y_out);
    const XenosSettings& GetXenosSettings() const { return settings_; }
@@ -2867,7 +3212,7 @@ index 0e68e2d..015ce7d 100644
    }
  
    virtual void ClearCache();
-@@ -213,6 +220,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -213,6 +221,14 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
  
      void WatchCallback(bool is_mip);
  
@@ -2876,19 +3221,23 @@ index 0e68e2d..015ce7d 100644
 +    /** Reports whether the texture counts as current although guest memory has other data now. */
 +    bool HasMissedWrite() const;
 +
++    /** What the listener wants to show in place of this texture. */
++    LargerTexture& GetWantedLarger() { return wanted_larger_; }
++
      /** Updates the last usage and moves the texture to the end of the LRU usage queue. */
      void MarkAsUsed();
  
-@@ -249,6 +261,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -249,6 +265,9 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
      std::atomic<u32> outdated_mask_{0};
      SharedMemory::WatchHandle base_watch_handle_ = nullptr;
      SharedMemory::WatchHandle mips_watch_handle_ = nullptr;
 +
 +    std::vector<u8> guest_copy_;
++    LargerTexture wanted_larger_;
    };
  
    /**
-@@ -372,8 +386,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -372,8 +391,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
    };
  
    explicit TextureCache(const xenos::RegisterFile& register_file, const XenosSettings& settings,
@@ -2899,7 +3248,16 @@ index 0e68e2d..015ce7d 100644
  
    const xenos::RegisterFile& GetRegisterFile() const { return register_file_; }
    SharedMemory& GetSharedMemory() const { return shared_memory_; }
-@@ -492,6 +506,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -393,6 +412,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+    * caller, so implementations consider only format related fields.
+    */
+   virtual bool IsScaledResolveSupportedForFormat(TextureKey /*key*/) const { return false; }
++  /** Reports whether LoadHostTextureDataFromResidentMemory shows the texture's LargerTexture. */
++  virtual bool IsLargerTextureSupported(TextureKey /*key*/) const { return false; }
+   /**
+    * Formats with fewer than 4 components replicate the last component into the missing ones (.xxxx,
+    * .xyyy, .xyzz, .xyzw), and DXT3A and DXT5A use RRRR.
+@@ -492,6 +513,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
     * @param length_unscaled Length in bytes, unscaled.
     */
    bool IsRangeScaledResolved(u32 start_unscaled, u32 length_unscaled);
@@ -2911,7 +3269,7 @@ index 0e68e2d..015ce7d 100644
    /**
     * Global shared memory invalidation callback that unmarks scaled resolved texture data.
     *
-@@ -507,8 +526,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -507,8 +533,8 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
    const xenos::RegisterFile& register_file_;
    const XenosSettings& settings_;
    SharedMemory& shared_memory_;
@@ -2922,7 +3280,7 @@ index 0e68e2d..015ce7d 100644
  
    static const LoadShaderInfo kLoadShaderInfo[kLoadShaderCount];
  
-@@ -538,6 +557,18 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
+@@ -538,6 +564,18 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
    /** Set by a memory watch, forcing a recheck of textures regardless of fetch constant changes. */
    std::atomic<bool> texture_became_outdated_{false};
  

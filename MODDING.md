@@ -61,7 +61,8 @@ Paint.NET usually has the right format chosen already. Also turn on **Generate M
 
 Three rules:
 
-- **Keep the size.** A 1024 x 2048 picture has to stay 1024 x 2048.
+- **Keep the size, or multiply it.** A 1024 x 2048 picture can stay that size, or be 2 to 8 times as wide and high, such as
+  2048 x 4096. See [Larger pictures](#larger-pictures).
 - **Keep the name.** The numbers at the start tell the game which picture it is. You can add words behind them, such as
   `8dc7c3be20062c01-1024x2048-dxt5 home jersey.dds`.
 - **Keep the format** from the table.
@@ -108,7 +109,8 @@ replace. If the player has not given you any, ask for them and explain steps 1 a
 **File names.** `a21fcb70022ee706-1024x2048-dxt5.dds` is 16 hexadecimal digits, the width and height, and the format.
 Keep all of it. You may add a space and some words before `.dds`, such as `a21fcb70022ee706-1024x2048-dxt5 home.dds`.
 
-**The file.** The changed picture must have the same width, height and format as its name says, and mipmaps down to
+**The file.** The changed picture must have the format that its name says, and the same width and height or 2 to 8 times both
+(read [Larger pictures](#larger-pictures) first). The name keeps the original size. It also needs mipmaps down to
 1 x 1. The script below does that. `dxt1` is BC1, `dxt3` is BC2, `dxt5` is BC3, and `argb` is uncompressed B8G8R8A8.
 
 **Alpha.** Save the picture fully opaque unless you know why not. The game then keeps its own values for shine. On a
@@ -132,7 +134,7 @@ The undershirt is 512 x 256, `dxt3`. Home and away uniforms are different files.
 player to press **Import** under **Mods**. Nothing else belongs in the zip, and the player should not change or share the
 files in `saved-textures`.
 
-**What a pack cannot do.** It cannot change the size of a picture, shapes, animations, player names, ratings, sounds or
+**What a pack cannot do.** It cannot change shapes, animations, player names, ratings, sounds or
 the text in menus.
 
 Save this as `pack.py`. It needs numpy and Pillow.
@@ -203,8 +205,10 @@ def save(png, dds):
         sys.exit("The new name must begin like the saved one: 16 hex digits, the size and the format.")
     w, h, kind = int(match[2]), int(match[3]), match[4]
     image = Image.open(png).convert("RGBA")
-    if image.size != (w, h):
-        sys.exit(f"The picture is {image.size[0]} x {image.size[1]}, but must be {w} x {h}.")
+    times = image.width // w
+    if not 1 <= times <= 8 or image.size != (w * times, h * times):
+        sys.exit(f"The picture is {image.size[0]} x {image.size[1]}, but must be {w} x {h}, or 2 to 8 times as large.")
+    w, h = image.size
     levels, data = 0, b""
     while True:
         data += encode(image, kind)
@@ -365,5 +369,18 @@ pixel is not solid. The same goes for logos: to change the shape of one, and not
 **Names.** A name has 16 hexadecimal digits from the content of the picture, its size and its format. It is the same
 on every PC with the same version of the game.
 
-**Limits for now.** Pictures cannot be larger than the original. Shapes, animations, sounds and the menus' text cannot
+### Larger pictures
+
+A picture can be 2 to 8 times as wide and high as the original, up to 16384 pixels on a side. This needs a version after 0.3.0.
+Keep the name as it is, with the original size in it.
+
+- It only helps if you draw new detail. We made the field, a stadium and a uniform 4 times as large with an AI upscaler, and the
+  difference was hard to see in the game.
+- Digits and letters of the jerseys have to keep their size.
+- Your picture is used exactly as it is, with its shine. For a uniform or helmet, start from the file in
+  `saved-textures\with-alpha` and enlarge that, or the shine is wrong.
+- The game makes some pictures, such as the field, out of others while it loads. Change only the finished one.
+- A 4096 x 8192 picture takes 20 to 45 MB on disk and on the graphics card, so use them for what is seen up close.
+
+**Limits for now.** Shapes, animations, sounds and the menus' text cannot
 be changed with a pack. `mods\saved-textures\list.csv` has the order in which the pictures were loaded.
